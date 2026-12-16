@@ -69,7 +69,7 @@ def test_discovery_reports_every_motor() -> None:
         ("proof", Outcome.CONFIRMED, [0x2C, 0x31, 0x32, 0x3D], True),
         ("refuse", Outcome.REFUSED, [0x2C, 0x31, 0x32], False),
         ("lost", Outcome.UNCONFIRMED, [0x2C] + [0x31, 0x32] * 3, True),
-        ("silent", Outcome.SILENT, [0x2C] * 3 + [0x31] * 3, False),
+        ("silent", Outcome.SILENT, [0x2C] * 6 + [0x31] * 14, False),
     ],
 )
 def test_key_exchange(behaviour, outcome, sent, held) -> None:
@@ -160,3 +160,12 @@ def test_the_previous_program_does_not_fill_the_buffer_with_noise() -> None:
         position = io2w.read_position(duo.address, KEY, HUB, MOTOR, CHANNEL)
         assert position.closed == 24.5
     assert duo.restored
+
+
+def test_insists_when_the_motor_misses_requests() -> None:
+    """The real motor heard about half of them."""
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor()]
+        duo.motors[0].deaf = 5
+        assert install(duo) is Outcome.CONFIRMED
+    assert commands(duo) == [0x2C] * 6 + [0x31] * 6 + [0x32]

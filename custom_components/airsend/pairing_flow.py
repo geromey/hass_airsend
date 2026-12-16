@@ -46,6 +46,7 @@ class PairingFlow(config_entries.OptionsFlow):
         self._motor: pairing.Motor | None = None
         self._closed: float | None = None
         self._waiting = False
+        self._confirmed = False
 
     @property
     def _placeholders(self) -> dict[str, str]:
@@ -148,7 +149,9 @@ class PairingFlow(config_entries.OptionsFlow):
         # A motor that answers now is another one, or this one after an attempt
         # that failed: only the user can tell. Never prepare a second motor.
         if found := await self._discover(1):
-            self._expected(found)
+            motor = self._expected(found)
+            # Saved only after the user said that this cover alone had moved
+            self._confirmed = motor.address == self._store.pending(self._device.channel)
             self._waiting = True
             return
         if not await self._device.async_open_pairing(self._kind.category):
@@ -166,6 +169,8 @@ class PairingFlow(config_entries.OptionsFlow):
         """Ask what moved."""
         if self._motor:
             return await self.async_step_check()
+        if self._confirmed:
+            return await self.async_step_pair()
         if self._waiting:
             return self.async_show_menu(
                 step_id="waiting",

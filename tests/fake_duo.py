@@ -37,6 +37,8 @@ class FakeMotor:
         self.kind = kind
         self.brand = brand
         self.behaviour = behaviour
+        self.deaf = 0  # requests missed before each answer during the exchange
+        self._missed = 0
         self.waiting = True
         self.key: bytes | None = None
         self._challenge = b""
@@ -63,6 +65,10 @@ class FakeMotor:
             return self._answer(0x2B) if good else []
         if body[2:5] != self.source or self.behaviour == "silent":
             return []
+        if command in (0x2C, 0x31) and self._missed < self.deaf:
+            self._missed += 1
+            return []
+        self._missed = 0
         if command == 0x2C:
             return self._answer(0x2D)
         if command == 0x31:

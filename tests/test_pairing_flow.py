@@ -139,6 +139,18 @@ async def test_resumes_a_failed_attempt(start, addon, duo, motor, monkeypatch) -
     assert len(addon["payloads"]) == 1
 
 
+async def test_continues_alone_with_a_confirmed_motor(start, addon, duo, motor) -> None:
+    """The user already said which cover moved: do not ask again."""
+    result = await start()
+    motor.waiting, motor.behaviour = True, "silent"
+    result = await start.step(result, {"next_step_id": "pair"})
+    assert result["reason"] == "silent"
+    motor.behaviour = "normal"
+    result = await start()
+    assert result["step_id"] == "check" and motor.key
+    assert len(addon["payloads"]) == 1
+
+
 async def test_one_failed_discovery_is_not_fatal(start, motor, monkeypatch) -> None:
     result = await start()
     motor.waiting = True

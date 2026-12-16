@@ -10,6 +10,7 @@ remove another controller. All functions are blocking.
 """
 from dataclasses import dataclass
 from enum import Enum
+import logging
 import secrets
 import time
 
@@ -17,6 +18,8 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from . import io2w
 from .io2w import IDLE, RX, Io2wError
+
+_LOGGER = logging.getLogger("airsend")
 
 # Public constant of the protocol. The secret is the key of the controller.
 TRANSFER_KEY = bytes.fromhex("34c3466ed88f4e8e16aa473949884373")
@@ -29,6 +32,11 @@ DISCOVERY_SIZE = 54
 FREQUENCIES = (868_250_000, 868_950_000, 869_850_000)
 LISTEN_TIME = 2.0
 CALL_TIME = 1.6
+# A motor in pairing mode hears about half of the requests. It is awake, and
+# ignores the long preamble that wakes a resting motor: repeat short requests.
+ACKNOWLEDGEMENTS = 6
+CHALLENGES = 14
+TRANSFERS = 3
 POLLS = 64
 
 MANUFACTURERS = {1: "VELUX", 2: "Somfy"}
@@ -254,6 +262,13 @@ class _Exchange:
         self._motor = motor
         self._read = read
         self._first = first
+        self.steps: list[str] = []
+
+    def ask(self, command: int, fifo: bytes, wait: float) -> bytes | None:
+        """Send once and note the codes exchanged, which are not secret."""
+        frame = self.send(fifo, wait)
+        self.steps.append(f"{command:02x}:{f'{frame[8]:02x}' if frame else '-'}")
+        return frame
 
     def rest(self) -> None:
         """Prepare the radio for a new request."""
@@ -315,30 +330,43 @@ def install_key(
     def job(session, word, _prefix):
         io2w._install(session, io2w._profile(word, SHORT, SHORT), SHORT)
         exchange = _Exchange(session, hub, motor, SHORT, SHORT)
-        for _ in range(3):
+        try:
+            outcome = run(exchange)
+        finally:
+            _LOGGER.info("Key exchange: %s", " ".join(exchange.steps))
+        if outcome is not Outcome.CONFIRMED:
+            _LOGGER.warning("Key exchange %s: %s", outcome.value, " ".join(exchange.steps))
+        return outcome
+
+    def run(exchange):
+        for _ in range(ACKNOWLEDGEMENTS):
             io2w._check(stop)
             exchange.rest()
-            if frame := exchange.send(acknowledge, 0.4):
+            if frame := exchange.ask(0x2C, acknowledge, 0.4):
                 if frame[8] == 0xFE:
                     return Outcome.REFUSED
                 break
         time.sleep(0.3)
         outcome = Outcome.SILENT
-        for _ in range(3):
+        transfers = 0
+        for _ in range(CHALLENGES):
+            if transfers == TRANSFERS:
+                break
             if outcome is Outcome.SILENT:
                 io2w._check(stop)
             exchange.rest()
-            frame = exchange.send(begin, 0.6)
+            frame = exchange.ask(0x31, begin, 0.6)
             if frame and frame[8] == 0xFE:
                 return Outcome.REFUSED
             if (challenge := _challenge(frame)) is None:
                 continue
             transfer = key_transfer(hub, motor, system_key, challenge)
             outcome = Outcome.UNCONFIRMED
-            frame = exchange.send(io2w.encode(transfer, LONG), 0.6)
+            transfers += 1
+            frame = exchange.ask(0x32, io2w.encode(transfer, LONG), 0.6)
             if (challenge := _challenge(frame)) is not None:
                 answer = proof(hub, motor, system_key, transfer, challenge)
-                frame = exchange.send(io2w.encode(answer, LONG), 0.6)
+                frame = exchange.ask(0x3D, io2w.encode(answer, LONG), 0.6)
             if frame and frame[8] == 0x33:
                 return Outcome.CONFIRMED
             if frame and frame[8] == 0xFE:
