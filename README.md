@@ -113,6 +113,13 @@ AirSendWebService only sends one-way io-homecontrol commands, so Home Assistant
 has to assume where a cover is. Once the motor is also paired in two-way mode
 through the AirSend Duo, the integration asks the motor for its real position.
 
+Covers with two-way position tracking get a position slider automatically.
+Open the cover details to choose an opening from 0% (closed) to 100% (open).
+The slider sends a one-way `LEVEL` command. The displayed position comes
+from the motor over the two-way link. For example, a VELUX solar shutter
+accepted a 62% opening and reported 38% closure at rest. Other motors may
+report their position without accepting an absolute target.
+
 ### Pairing assistant
 
 The cover must already respond to AirSend in one-way mode. No other remote is
@@ -161,9 +168,8 @@ devices:
 
 * The tested shutter gives its position without asking for the two-way key, so the
   key is not needed here.
-* Movements still use the one-way channel. The position cannot be set, only read:
-  Home Assistant shows it without a slider.
-* The position is read 10 s after an OPEN or CLOSE command and 6 s after a STOP,
+* The position is read 10 s after OPEN, CLOSE or a slider move with a known
+  direction, and 6 s after STOP or a command with an unknown direction,
   then every 10 s until it is stable, then at each `interval`. A movement started from another remote is only
   seen at the next reading. `homeassistant.update_entity` reads it on demand.
 * Each reading wakes the motor up. Its effect on the battery of a solar shutter

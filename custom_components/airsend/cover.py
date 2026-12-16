@@ -2,11 +2,6 @@
 import logging
 from typing import Any
 
-from .device import TransferResult
-from .coordinator import AirSendCoordinator
-from .io2w import Io2wError
-from .position import PositionTracker
-
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -17,6 +12,10 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
+from .coordinator import AirSendCoordinator
+from .device import TransferResult
+from .io2w import Io2wError
+from .position import PositionTracker
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -103,12 +102,11 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
 
     @property
     def supported_features(self) -> CoverEntityFeature:
-        if self._tracker and not self._device.is_cover_with_position:
-            # The position can be read, but not set through a one-way command
-            return (
-                CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
-            )
-        return super().supported_features
+        # Keep the slider available while the first motor reading is pending.
+        features = super().supported_features
+        if self._tracker:
+            features |= CoverEntityFeature.SET_POSITION
+        return features
 
     @property
     def current_cover_position(self) -> int | None:
@@ -242,6 +240,14 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         # Invert position value if needed
         actual_position = (100 - position) if self._device.is_inverted else position
         note = {"method": 1, "type": 9, "value": actual_position}
+        if self._tracker:
+            # LEVEL uses opening percentages. Only a motor reading updates the slider.
+            current = self._tracker.position
+            moving = None
+            if current is not None and current != position and not self._tracker.stale:
+                moving = "opening" if position > current else "closing"
+            await self._send(note, moving)
+            return
         if await self._send(note):
             self._attr_current_cover_position = position
             self._closed = position == 0

@@ -3,7 +3,7 @@ import hashlib
 from datetime import timedelta
 
 import pytest
-
+from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.core import HomeAssistant, State
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -84,10 +84,85 @@ async def test_position_is_an_opening(hass, addon, motor, clock) -> None:
     assert state.state == "open"
     assert state.attributes["current_position"] == 76
     assert state.attributes["position_stale"] is False
-    # Readable but not settable: open, close and stop only
-    assert state.attributes["supported_features"] == 11
+    assert state.attributes["supported_features"] == (
+        CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE
+        | CoverEntityFeature.STOP | CoverEntityFeature.SET_POSITION
+    )
     # No address of the two-way link in the state machine
     assert "910203" not in str(state.attributes) and "010209" not in str(state.attributes)
+
+
+async def _set_position(hass, opening):
+    await hass.services.async_call(
+        "cover", "set_cover_position", {"entity_id": ENTITY, "position": opening}, blocking=True
+    )
+
+
+@pytest.mark.parametrize(
+    ("initial", "target", "direction"),
+    [(100, 62, "closing"), (20, 62, "opening"), (62, 0, "closing"), (62, 100, "opening")],
+)
+async def test_slider_uses_level_and_waits_for_the_motor(
+    hass, addon, motor, clock, initial, target, direction
+) -> None:
+    motor.results = [
+        (100 - initial, 100 - initial),
+        (100 - (initial + target) / 2, 100 - target),
+        (100 - target, 100 - target),
+    ]
+    await _setup(hass)
+    await clock(11)
+    await _set_position(hass, target)
+    payload, = addon["payloads"]
+    assert payload["channel"] == COVER["channel"]
+    assert payload["thingnotes"]["notes"] == [{"method": 1, "type": 9, "value": target}]
+    state = hass.states.get(ENTITY)
+    assert state.state == direction
+    assert state.attributes["current_position"] == initial
+    assert state.attributes["position_stale"] is True
+    await clock(11)
+    assert hass.states.get(ENTITY).attributes["current_position"] == (initial + target) // 2
+    await clock(11)
+    state = hass.states.get(ENTITY)
+    assert state.attributes["current_position"] == target
+    assert state.attributes["position_stale"] is False
+    assert state.state == ("open" if target else "closed")
+
+
+async def test_slider_does_not_invent_a_position(hass, addon, motor, clock) -> None:
+    motor.results = [io2w.NoAnswer("no answer"), (60, 60)]
+    await _setup(hass)
+    await _set_position(hass, 62)
+    assert hass.states.get(ENTITY).attributes.get("current_position") is None
+    await clock(11)
+    assert hass.states.get(ENTITY).attributes["position_stale"] is True
+    await clock(61)
+    assert hass.states.get(ENTITY).attributes["current_position"] == 40
+
+
+async def test_slider_keeps_the_last_reading_on_failure(hass, addon, motor, clock) -> None:
+    motor.results = [(0, 0), io2w.NoAnswer("no answer")]
+    await _setup(hass)
+    await clock(11)
+    await _set_position(hass, 62)
+    await clock(11)
+    state = hass.states.get(ENTITY)
+    assert state.state == "open"
+    assert state.attributes["current_position"] == 100
+    assert state.attributes["position_stale"] is True
+
+
+async def test_legacy_position_cover_still_inverts_the_level(hass, addon) -> None:
+    cover = {k: v for k, v in COVER.items() if k != "position"}
+    await _setup(hass, {**cover, "type": 4099, "invert": True})
+    await _set_position(hass, 62)
+    assert addon["payloads"][-1]["thingnotes"]["notes"][0]["value"] == 38
+    assert hass.states.get(ENTITY).attributes["current_position"] == 62
+
+
+async def test_untracked_cover_keeps_its_controls(hass, addon) -> None:
+    await _setup(hass, {k: v for k, v in COVER.items() if k != "position"})
+    assert not hass.states.get(ENTITY).attributes["supported_features"] & CoverEntityFeature.SET_POSITION
 
 
 async def test_fully_closed(hass, addon, motor, clock) -> None:

@@ -1,6 +1,6 @@
 """Tests for the two-way pairing assistant, with simulated box and motor."""
 import pytest
-
+from homeassistant.components.cover import CoverEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
@@ -93,6 +93,7 @@ async def test_complete_pairing(hass, start, duo, motor, addon, hass_storage) ->
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert "position_stale" in hass.states.get(ENTITY).attributes
+    assert hass.states.get(ENTITY).attributes["supported_features"] & CoverEntityFeature.SET_POSITION
     assert (await start())["reason"] == "no_covers"
 
 
