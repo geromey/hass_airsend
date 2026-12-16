@@ -62,6 +62,14 @@
           "save": "Yes, use this position",
           "wrong_position": "No, this is another cover"
         }
+      },
+      "waiting": {
+        "title": "A motor is already waiting",
+        "description": "A motor of this type is already in pairing mode. No new command was sent.\n\nThis is normal if a previous attempt on **{name}** failed after it moved. Did **{name}**, and only this cover, move briefly during that attempt, less than 30 minutes ago?",
+        "menu_options": {
+          "already_moved": "Yes, continue with this cover",
+          "not_moved": "No, or I am not sure"
+        }
       }
     },
     "progress": {
@@ -73,7 +81,7 @@
     },
     "abort": {
       "no_covers": "There is no io-homecontrol cover left to pair. Only covers with channel 26848 and a local `spurl` can be paired.",
-      "other_device_waiting": "Another device nearby is already in pairing mode. Nothing was sent to **{name}**. Wait ten minutes, then try again.",
+      "other_device_waiting": "Another device may be in pairing mode. Nothing was paired. Wait ten minutes, then try again.",
       "not_sent": "The box did not confirm the command. Nothing was paired. Check that **{name}** still responds, then try again.",
       "nothing_moved": "Nothing was paired. Check that **{name}** responds to its usual commands and that you chose the right type of product, then try again.",
       "other_moved": "Nothing was paired. The same command reaches another cover, so the right motor cannot be identified safely. Wait ten minutes before using the pairing mode again.",

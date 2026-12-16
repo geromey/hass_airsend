@@ -127,8 +127,10 @@ needed.
 
 Things to know:
 
-* Pair one cover at a time. The assistant stops if another device is already in
-  pairing mode, if several motors answer, or if the type is not the expected one.
+* Pair one cover at a time. If an attempt fails after the cover moved, start again
+  at once: the motor stays in pairing mode for a while, and the assistant
+  continues without moving it again. It stops if several motors answer, or if the
+  type is not the expected one.
 * One-way commands kept working on the VELUX solar shutter used to develop this.
   This is not guaranteed for other motors: keep access to the motor button.
 * Only that shutter has been paired for real, with the tool this assistant was

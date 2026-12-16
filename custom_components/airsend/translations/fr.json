@@ -62,6 +62,14 @@
           "save": "Oui, utiliser cette position",
           "wrong_position": "Non, c'est un autre volet"
         }
+      },
+      "waiting": {
+        "title": "Un moteur attend déjà",
+        "description": "Un moteur de ce type est déjà en mode appairage. Aucune nouvelle commande n'a été envoyée.\n\nC'est normal si une tentative précédente sur **{name}** a échoué après son mouvement. Pendant cette tentative, il y a moins de 30 minutes, **{name}** a-t-il bougé brièvement, et lui seul ?",
+        "menu_options": {
+          "already_moved": "Oui, continuer avec ce volet",
+          "not_moved": "Non, ou je ne suis pas sûr"
+        }
       }
     },
     "progress": {
@@ -73,7 +81,7 @@
     },
     "abort": {
       "no_covers": "Il ne reste aucun volet io-homecontrol à associer. Seuls les volets du canal 26848 avec un `spurl` local peuvent l'être.",
-      "other_device_waiting": "Un autre appareil proche est déjà en mode appairage. Rien n'a été envoyé à **{name}**. Attendez dix minutes, puis réessayez.",
+      "other_device_waiting": "Un autre appareil est peut-être en mode appairage. Rien n'a été associé. Attendez dix minutes, puis réessayez.",
       "not_sent": "Le boîtier n'a pas confirmé la commande. Rien n'a été associé. Vérifiez que **{name}** répond encore, puis réessayez.",
       "nothing_moved": "Rien n'a été associé. Vérifiez que **{name}** répond à ses commandes habituelles et que le type de produit est le bon, puis réessayez.",
       "other_moved": "Rien n'a été associé. La même commande atteint un autre volet, donc le bon moteur ne peut pas être identifié avec certitude. Attendez dix minutes avant de relancer un appairage.",

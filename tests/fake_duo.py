@@ -101,6 +101,9 @@ class FakeDuo:
         self.memory[12:22] = struct.pack("<HQ", *channel)
         self.closed = 0
         self.glitches = 0  # profiles after which the radio listens again
+        self.edges = False  # run the reception program when its signal changes
+        self._restarts = True
+        self._noise = 0
         self.motors: list[FakeMotor] = []  # motors waiting for a controller
         self._read = 44
         self._loaded = b""
@@ -171,6 +174,7 @@ class FakeDuo:
             assert operation in (0x1FFF, 0x122, 0x123), hex(operation)
             if operation == 0x123:
                 self._read = payload[1] - 1 if payload[2] == 0xFF else payload[4] - 1
+                self._restarts = payload[-1] == 0x34
                 if self.glitches:
                     self.glitches -= 1
                     self.state = io2w.RX
@@ -186,6 +190,20 @@ class FakeDuo:
                 event = bytes([self._read + 1, 0]) + io2w.encode(body, self._read)
                 event += bytes([2, 0, 0, 2, 0, 0])
             self._socket.sendto(self._signed(SESSION | 0x80, 1, 0x123, event), client)
+
+    def _signal(self) -> None:
+        """Run the reception program, like the real box on a change of signal.
+
+        Without synchronization, the radio then fills its buffer with noise.
+        """
+        if not self.edges:
+            return
+        self.state, self._noise = io2w.IDLE, 0
+        if self._restarts:
+            if self.regs[18] == 0:
+                self._noise = self.regs[6]
+            else:
+                self.state = io2w.RX
 
     def _transmit(self, data: bytes):
         """Receive a request and return the answers of the motors."""
@@ -222,7 +240,16 @@ class FakeDuo:
                         self.state = io2w.RX
                         self._loaded = b""
             elif command == 0x40:
+                changed = self.regs[2] != data[2]
                 self.regs[:] = data[:25]
+                if changed:
+                    self._signal()
+            elif command == 0x3A:
+                noise, self._noise = self._noise, 0
+                if noise:
+                    self._signal()
+            elif command == 0xFB:
+                out = bytes([self._noise])
             elif command == 0x06:
                 self.regs[6] = data[0]
             elif command == 0x7F:
@@ -249,6 +276,6 @@ class FakeDuo:
             elif command == 0xFA:
                 out = bytes([len(self._loaded)])
             else:
-                assert command in (0x3A, 0x3B, 0x3D, 0xFB, 0xCA, 0xF4), hex(command)
+                assert command in (0x3B, 0x3D, 0xCA, 0xF4), hex(command)
             reply += bytes([size, 0, 0]) + out
         return reply, answer

@@ -112,8 +112,47 @@ async def test_must_be_watched(start, addon, duo) -> None:
 
 async def test_a_neighbour_already_waiting_stops_everything(start, addon, duo) -> None:
     duo.motors.append(FakeMotor(NEIGHBOUR))
-    assert (await start())["reason"] == "other_device_waiting"
-    assert addon["payloads"] == []
+    result = await start()
+    assert result["step_id"] == "waiting"
+    result = await start.step(result, {"next_step_id": "not_moved"})
+    assert result["reason"] == "other_device_waiting"
+    assert addon["payloads"] == [] and {body[8] for body in duo.sent} == {0x28}
+
+
+async def test_resumes_a_failed_attempt(start, addon, duo, motor, monkeypatch) -> None:
+    """The motor still waits after a failure: do not prepare it twice."""
+    result = await start()
+    motor.waiting = True
+
+    def fail(*_args, **_kwargs):
+        raise io2w.Io2wError("the radio profile was not applied")
+
+    discover = pairing.discover
+    monkeypatch.setattr(pairing, "discover", fail)
+    result = await start.step(result, {"next_step_id": "pair"})
+    assert result["reason"] == "box_error" and motor.key is None
+    monkeypatch.setattr(pairing, "discover", discover)
+    result = await start()
+    assert result["step_id"] == "waiting" and len(addon["payloads"]) == 1
+    result = await start.step(result, {"next_step_id": "already_moved"})
+    assert result["step_id"] == "check" and motor.key
+    assert len(addon["payloads"]) == 1
+
+
+async def test_one_failed_discovery_is_not_fatal(start, motor, monkeypatch) -> None:
+    result = await start()
+    motor.waiting = True
+    discover, calls = pairing.discover, []
+
+    def flaky(*args, **kwargs):
+        calls.append(1)
+        if len(calls) % 2:
+            raise io2w.Io2wError("the radio profile was not applied")
+        return discover(*args, **kwargs)
+
+    monkeypatch.setattr(pairing, "discover", flaky)
+    result = await start.step(result, {"next_step_id": "pair"})
+    assert result["step_id"] == "check" and len(calls) == 6
 
 
 @pytest.mark.parametrize(

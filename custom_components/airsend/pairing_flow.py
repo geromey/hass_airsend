@@ -22,6 +22,8 @@ _LOGGER = logging.getLogger(DOMAIN)
 
 # The first discovery after the preparation may remain unanswered.
 DISCOVERIES = 3
+# Attempts to get them, as the box sometimes fails to prepare the radio.
+DISCOVERY_ATTEMPTS = 6
 
 
 class _Stopped(Exception):
@@ -43,6 +45,7 @@ class PairingFlow(config_entries.OptionsFlow):
         self._reason: str | None = None
         self._motor: pairing.Motor | None = None
         self._closed: float | None = None
+        self._waiting = False
 
     @property
     def _placeholders(self) -> dict[str, str]:
@@ -142,9 +145,12 @@ class PairingFlow(config_entries.OptionsFlow):
             # The key may already be in the motor: do not prepare it again.
             if await self._finish_pending():
                 return
-        # Anything that answers now is not the cover to pair.
-        if await self._run(pairing.discover):
-            raise _Stopped("other_device_waiting")
+        # A motor that answers now is another one, or this one after an attempt
+        # that failed: only the user can tell. Never prepare a second motor.
+        if found := await self._discover(1):
+            self._expected(found)
+            self._waiting = True
+            return
         if not await self._device.async_open_pairing(self._kind.category):
             raise _Stopped("not_sent")
 
@@ -160,11 +166,21 @@ class PairingFlow(config_entries.OptionsFlow):
         """Ask what moved."""
         if self._motor:
             return await self.async_step_check()
+        if self._waiting:
+            return self.async_show_menu(
+                step_id="waiting",
+                menu_options=["already_moved", "not_moved"],
+                description_placeholders=self._placeholders,
+            )
         return self.async_show_menu(
             step_id="moved",
             menu_options=["pair", "nothing_moved", "other_moved"],
             description_placeholders=self._placeholders,
         )
+
+    async def async_step_waiting(self, user_input=None):
+        """Show the question about the previous attempt again."""
+        return await self.async_step_moved()
 
     async def async_step_nothing_moved(self, user_input=None):
         """Stop: the motor is not ready, or is not visible."""
@@ -174,22 +190,22 @@ class PairingFlow(config_entries.OptionsFlow):
         """Stop: the key could go to the wrong motor."""
         return self.async_abort(reason="other_moved", description_placeholders=self._placeholders)
 
+    async def async_step_already_moved(self, user_input=None):
+        """Finish the previous attempt, without preparing the motor again."""
+        return await self.async_step_pair()
+
+    async def async_step_not_moved(self, user_input=None):
+        """Stop: the waiting motor is another one."""
+        return self.async_abort(
+            reason="other_device_waiting", description_placeholders=self._placeholders
+        )
+
     async def async_step_pair(self, user_input=None):
         """Find the motor and give it the key."""
         return self._progress("pair", "pair", self._pair, "check")
 
     async def _pair(self) -> None:
-        found: set[pairing.Motor] = set()
-        for _ in range(DISCOVERIES):
-            found |= await self._run(pairing.discover)
-        if not found:
-            raise _Stopped("no_answer")
-        if len(found) > 1:
-            raise _Stopped("several_answers")
-        motor, = found
-        # The last six bits of the type are a variant, such as a rain sensor
-        if motor.type >> 6 != self._kind.value or motor.manufacturer not in pairing.MANUFACTURERS:
-            raise _Stopped("wrong_type")
+        motor = self._expected(await self._discover(DISCOVERIES))
         _, key = await self._store.async_controller()
         # Saved first: the motor may keep the key even if its answer is lost
         await self._store.async_set_motor(self._device.channel, motor.address, paired=False)
@@ -206,6 +222,36 @@ class PairingFlow(config_entries.OptionsFlow):
             raise _Stopped("unconfirmed")
         self._motor = motor
         await self._read_position()
+
+    async def _discover(self, count: int) -> set[pairing.Motor]:
+        """Return the motors that answered one of ``count`` discoveries."""
+        found: set[pairing.Motor] = set()
+        for attempt in range(DISCOVERY_ATTEMPTS):
+            try:
+                found |= await self._run(pairing.discover)
+            except (io2w.Interrupted, io2w.Unrestored):
+                raise
+            except io2w.Io2wError as err:
+                if attempt == DISCOVERY_ATTEMPTS - 1:
+                    raise
+                _LOGGER.info("Discovery for '%s': %s", self._device.name, err)
+                continue
+            count -= 1
+            if not count:
+                break
+        return found
+
+    def _expected(self, found: set[pairing.Motor]) -> pairing.Motor:
+        """Return the only motor found, if it has the expected type."""
+        if not found:
+            raise _Stopped("no_answer")
+        if len(found) > 1:
+            raise _Stopped("several_answers")
+        motor, = found
+        # The last six bits of the type are a variant, such as a rain sensor
+        if motor.type >> 6 != self._kind.value or motor.manufacturer not in pairing.MANUFACTURERS:
+            raise _Stopped("wrong_type")
+        return motor
 
     async def _holds_key(self, address: bytes) -> bool:
         _, key = await self._store.async_controller()

@@ -4,8 +4,8 @@ The one-way command already known by the motor opens the pairing window (see
 ``Device.async_open_pairing``). This module then looks for the motor, gives it
 the key of the controller and checks that the motor really holds that key.
 
-It is a port of the Rust driver that paired a real VELUX shutter: the requests
-sent to the box are the same. Nothing here can move a shutter, reset a motor or
+It is a port of the Rust driver that paired a real VELUX shutter. The radio frames
+are the same, and only the preparation of the discovery differs. Nothing here can move a shutter, reset a motor or
 remove another controller. All functions are blocking.
 """
 from dataclasses import dataclass
@@ -146,31 +146,49 @@ def _discovery_answer(payload: bytes, word: bytes, hub: bytes) -> Motor | None:
     return Motor(source, int.from_bytes(frame[9:11], "big"), frame[14])
 
 
+# Registers, state, bytes received, bytes to send and transmission power.
+_CHECK = ((0xC0, 25), (0xF5, 1), (0xFB, 1), (0xFA, 1), (0xFE, 8))
+
+
+def _prepare_discovery(session, send: bytes) -> bytes:
+    """Install the transmission profile without sending, and return the state.
+
+    Changing the profile makes the box run its reception program. The usual one
+    then listens again, and since this profile does not wait for a
+    synchronization word, the buffer fills with noise. Another program that
+    does not listen is therefore used until the profile is stable.
+    """
+    state = b""
+
+    def install() -> str | None:
+        nonlocal state
+        session.idle()
+        time.sleep(0.15)
+        session.exchange(0x123, io2w._reads(32, last=0x3D), 0)
+        session.spi((0x36, 0), (0x3A, 0), (0x3B, 0))
+        session.exchange(0x125, send, 50)
+        time.sleep(0.05)
+        session.idle()
+        session.spi((0x3A, 0), (0x3B, 0))
+        time.sleep(0.05)
+        session.exchange(0x123, io2w._reads(32), 0)
+        state = session.spi(*_CHECK)
+        return io2w._difference(send, state[:25], state[25:28], state[28])
+
+    io2w._retry(install)
+    return state
+
+
 def _discover_once(session, hub: bytes, word: bytes, send_word: bytes) -> set[Motor]:
     """Send one discovery, then listen on a single frequency."""
     listen = _listening(word)
     send = _listening(send_word)[:51]
     send[10], send[22], send[27] = DISCOVERY_SIZE, 0, 0x30
-    check = ((0xC0, 25), (0xF5, 1), (0xFB, 1), (0xFA, 1), (0xFE, 8))
-    before = b""
-
-    def install() -> str | None:
-        nonlocal before
-        session.idle()
-        time.sleep(0.15)
-        if (state := session.spi((0xF5, 1))[0]) != IDLE:
-            return f"state {state:02x} after stopping"
-        session.spi((0x3A, 0), (0x3B, 0))
-        session.exchange(0x125, bytes(send), 50)
-        session.exchange(0x123, io2w._reads(32), 0)
-        before = session.spi(*check)
-        return io2w._difference(send, before[:25], before[25:28], before[28])
-
-    io2w._retry(install)
+    before = _prepare_discovery(session, bytes(send))
     load = bytes([1, DISCOVERY_SIZE + 1, 0, 0x7F]) + _discovery_fifo(hub)
     session.exchange(0x125, load, len(load) - 1)
     loaded = before[:27] + bytes([DISCOVERY_SIZE]) + before[28:]
-    if session.spi(*check) != loaded or session.spi(*check) != loaded:
+    if session.spi(*_CHECK) != loaded or session.spi(*_CHECK) != loaded:
         raise Io2wError("the request was not loaded")
     # Transmit, wait for the end and listen, all in one request to the box.
     seen = len(session.events)

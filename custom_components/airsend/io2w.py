@@ -167,12 +167,15 @@ def parse_position(frame: bytes) -> Position:
 # --- Radio programs -------------------------------------------------------
 
 
-def _reads(count: int = 44) -> bytes:
-    """Program run by the box on each reception in the usual profile."""
+def _reads(count: int = 44, last: int = 0x34) -> bytes:
+    """Program run by the box on each reception in the usual profile.
+
+    It ends by listening again, or by doing nothing if ``last`` is 0x3D.
+    """
     return (
         bytes([0x11, 2, 0xFB, 0, count + 1, 0xFF]) + bytes(count)
         + bytes([2, 0xF5, 0, 7, 0xCD, 0, 0, 0, 0, 0, 0, 3, 0xC4, 0, 0, 2, 0xF4,
-                 0, 3, 0x36, 0x3A, 0x34])
+                 0, 3, 0x36, 0x3A, last])
     )
 
 

@@ -141,8 +141,22 @@ def test_installs_the_radio_profile_again() -> None:
 def test_gives_up_without_transmitting() -> None:
     with FakeDuo() as duo:
         duo.motors = [FakeMotor()]
-        duo.glitches = io2w.INSTALLS
+        duo.glitches = 2 * io2w.INSTALLS  # two programs per attempt
         with pytest.raises(io2w.Io2wError, match="registers ok, state 0d0000, power True"):
             pairing.discover(duo.address, KEY, HUB, CHANNEL)
         assert duo.sent == []
+    assert duo.restored
+
+
+def test_the_previous_program_does_not_fill_the_buffer_with_noise() -> None:
+    """Seen on the real box: 54 bytes received before the transmission."""
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor()]
+        duo.edges = True
+        for _ in range(3):
+            assert len(pairing.discover(duo.address, KEY, HUB, CHANNEL)) == 1
+        assert install(duo) is Outcome.CONFIRMED
+        assert pairing.holds_key(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET)
+        position = io2w.read_position(duo.address, KEY, HUB, MOTOR, CHANNEL)
+        assert position.closed == 24.5
     assert duo.restored
