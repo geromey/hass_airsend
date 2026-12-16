@@ -1,0 +1,125 @@
+"""Tests for the two-way pairing, against a simulated box and motor."""
+import threading
+
+import pytest
+
+from custom_components.airsend import io2w, pairing
+from custom_components.airsend.pairing import Motor, Outcome
+
+from .fake_duo import CHANNEL, HUB, KEY, MOTOR, FakeDuo, FakeMotor
+
+SECRET = bytes([0x56]) * 16
+OTHER = b"\x05\x06\x07"
+
+
+@pytest.fixture(autouse=True)
+def allow_sockets(socket_enabled):
+    """These tests use UDP on the loopback interface."""
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch):
+    monkeypatch.setattr(pairing, "LISTEN_TIME", 0.1)
+    monkeypatch.setattr(pairing, "CALL_TIME", 0.1)
+
+
+def install(duo, **kwargs):
+    return pairing.install_key(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET, **kwargs)
+
+
+def commands(duo) -> list[int]:
+    return [body[8] for body in duo.sent]
+
+
+def test_frames_match_a_public_velux_exchange() -> None:
+    """Public exchange between a KLR 200 and a KUX 100, from Home IO Control."""
+    key = bytes.fromhex("decafc0ffee0ff1cebadbeeff00dba11")
+    hub, motor = bytes.fromhex("438d43"), bytes.fromhex("38eda1")
+    assert pairing.key_transfer(hub, motor, key, bytes.fromhex("9c9ccde3201c")).hex() == (
+        "182038eda1438d4332" "70313eeabc6fcfbcabe18346b9e700a1"
+    )
+    call = pairing.roll_call(hub, key, bytes.fromhex("4a15c21f9733"))
+    assert call.hex() == "d43000003b438d432a" "4a15c21f9733" "f497fd5ac26e"
+    previous = bytes.fromhex("4b2038eda1438d4337b62bbb")
+    answer = pairing.proof(hub, motor, key, previous, bytes.fromhex("6445e081dc93"))
+    assert answer.hex() == "0e2038eda1438d43" "3df0303cc778ef"
+
+
+def test_discovery_finds_the_waiting_motor_only() -> None:
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor()]
+        assert pairing.discover(duo.address, KEY, HUB, CHANNEL) == {Motor(MOTOR, 0x80, 1)}
+        duo.motors[0].waiting = False
+        assert pairing.discover(duo.address, KEY, HUB, CHANNEL) == set()
+    assert commands(duo) == [0x28] * 4  # one answer, then three frequencies
+    assert duo.restored and duo.closed == 2
+
+
+def test_discovery_reports_every_motor() -> None:
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor(), FakeMotor(OTHER, kind=0x0101, brand=2)]
+        found = pairing.discover(duo.address, KEY, HUB, CHANNEL)
+    assert found == {Motor(MOTOR, 0x80, 1), Motor(OTHER, 0x0101, 2)}
+
+
+@pytest.mark.parametrize(
+    ("behaviour", "outcome", "sent", "held"),
+    [
+        ("normal", Outcome.CONFIRMED, [0x2C, 0x31, 0x32], True),
+        ("proof", Outcome.CONFIRMED, [0x2C, 0x31, 0x32, 0x3D], True),
+        ("refuse", Outcome.REFUSED, [0x2C, 0x31, 0x32], False),
+        ("lost", Outcome.UNCONFIRMED, [0x2C] + [0x31, 0x32] * 3, True),
+        ("silent", Outcome.SILENT, [0x2C] * 3 + [0x31] * 3, False),
+    ],
+)
+def test_key_exchange(behaviour, outcome, sent, held) -> None:
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor(behaviour=behaviour)]
+        assert install(duo) is outcome
+        assert commands(duo) == sent
+        assert duo.motors[0].key == (SECRET if held else None)
+        duo.sent.clear()
+        holds = pairing.holds_key(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET)
+        assert holds is held
+        assert pairing.holds_key(duo.address, KEY, HUB, MOTOR, CHANNEL, bytes(16)) is False
+        assert set(commands(duo)) == {0x2A}
+    assert duo.restored
+
+
+def test_the_key_is_never_sent_in_clear() -> None:
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor()]
+        install(duo)
+    assert all(SECRET not in body for body in duo.sent)
+
+
+def test_a_command_stops_the_pairing_before_the_key_only() -> None:
+    stop = threading.Event()
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor(behaviour="lost")]
+        duo.on_request = lambda: commands(duo)[-1] == 0x2C and stop.set()
+        with pytest.raises(io2w.Interrupted):
+            install(duo, stop=stop)
+        assert commands(duo) == [0x2C]
+        stop.clear()
+        duo.on_request = lambda: commands(duo)[-1] == 0x32 and stop.set()
+        assert install(duo, stop=stop) is Outcome.UNCONFIRMED
+        assert duo.motors[0].key == SECRET
+    assert duo.restored
+
+
+def test_refuses_a_box_that_does_not_know_the_cover() -> None:
+    with FakeDuo(channel=(26848, 1)) as duo:
+        duo.motors = [FakeMotor()]
+        with pytest.raises(io2w.Io2wError):
+            install(duo)
+    assert duo.sent == []
+
+
+def test_categories() -> None:
+    """191 is the category that prepared the real shutter."""
+    assert pairing.Kind.SHUTTER.category == 191
+    assert pairing.Kind.WINDOW.category == 0x13F
+    for _ in range(50):
+        address = pairing.new_controller()
+        assert len(address) == 3 and address[0] & 0xC0 == 0x80

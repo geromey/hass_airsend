@@ -34,5 +34,67 @@
         "name": "Intermediate position"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Read the real position of an io-homecontrol cover",
+        "description": "Home Assistant already controls this cover in one-way mode. This assistant uses that command to add a two-way link, which gives the real position.\n\n**Pair one cover at a time, and stay where you can see it.** It will move briefly. Other covers must not be in pairing mode.\n\nThe current commands should keep working, but this is not guaranteed for every motor. If they were lost, you would need access to the button of the motor.",
+        "data": {
+          "cover": "Cover",
+          "kind": "Type of product",
+          "watching": "I can see this cover, and its motor button is accessible if needed"
+        }
+      },
+      "moved": {
+        "title": "What moved?",
+        "description": "**{name}** should have moved briefly, then stopped. No key has been sent yet.",
+        "menu_options": {
+          "pair": "Only this cover moved: pair it",
+          "nothing_moved": "Nothing moved",
+          "other_moved": "Another cover moved, or several"
+        }
+      },
+      "check": {
+        "title": "Check the position",
+        "description": "The motor holds the key. It reports that **{name}** is **{position}% open** (0% is closed). Is that right?",
+        "menu_options": {
+          "save": "Yes, use this position",
+          "wrong_position": "No, this is another cover"
+        }
+      }
+    },
+    "progress": {
+      "prepare": "Checking the radio, then asking **{name}** to accept a new controller. Watch the cover: it should move briefly.",
+      "pair": "Looking for the motor of **{name}** and giving it the key. This takes about a minute. Do not use the covers."
+    },
+    "error": {
+      "not_watching": "Confirm that you can see the cover."
+    },
+    "abort": {
+      "no_covers": "There is no io-homecontrol cover left to pair. Only covers with channel 26848 and a local `spurl` can be paired.",
+      "other_device_waiting": "Another device nearby is already in pairing mode. Nothing was sent to **{name}**. Wait ten minutes, then try again.",
+      "not_sent": "The box did not confirm the command. Nothing was paired. Check that **{name}** still responds, then try again.",
+      "nothing_moved": "Nothing was paired. Check that **{name}** responds to its usual commands and that you chose the right type of product, then try again.",
+      "other_moved": "Nothing was paired. The same command reaches another cover, so the right motor cannot be identified safely. Wait ten minutes before using the pairing mode again.",
+      "no_answer": "**{name}** did not answer. Nothing was paired. It may already have a two-way controller, or may not support this mode.",
+      "several_answers": "Several motors answered. Nothing was paired, to avoid choosing the wrong one. Wait ten minutes, then try again.",
+      "wrong_type": "The motor that answered is not of the chosen type, or its brand is unknown. Nothing was paired.",
+      "silent": "The motor was found but did not start the exchange. No key was sent. Try again.",
+      "refused": "The motor refused the pairing. Check that **{name}** still responds to its usual commands.",
+      "unconfirmed": "The key was sent, but the motor did not confirm it. Start again with the same cover: the assistant first checks whether the motor kept the key.",
+      "no_position": "The motor holds the key but did not give its position. Start again with the same cover to finish.",
+      "wrong_position": "The position is not used. The motor that answered keeps the key, which has no effect on its usual commands.",
+      "interrupted": "Another command used the box. Start again with the same cover.",
+      "box_error": "The exchange with the box failed. See the Home Assistant log, then start again with the same cover."
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "shutter": "Roller shutter",
+        "window": "Window (not tested)"
+      }
+    }
   }
 }

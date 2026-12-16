@@ -110,9 +110,38 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 ## Real position of io-homecontrol covers
 
 AirSendWebService only sends one-way io-homecontrol commands, so Home Assistant
-has to assume where a cover is. If the motor has also been paired with a two-way
-controller address through the AirSend Duo, the integration can ask the motor
-for its real position:
+has to assume where a cover is. Once the motor is also paired in two-way mode
+through the AirSend Duo, the integration asks the motor for its real position.
+
+### Pairing assistant
+
+The cover must already respond to AirSend in one-way mode. No other remote is
+needed.
+
+1. Open **Settings > Devices & services > AirSend > Configure**.
+2. Choose the cover, and stay where you can see it. The assistant uses the one-way
+   command to ask the motor to accept a new controller: the cover moves briefly.
+3. Say what moved. No key is sent unless **only** the chosen cover moved.
+4. The assistant finds the motor, gives it the key of this Home Assistant, checks
+   that it holds it and shows its position. Confirm that it is right.
+
+Things to know:
+
+* Pair one cover at a time. The assistant stops if another device is already in
+  pairing mode, if several motors answer, or if the type is not the expected one.
+* One-way commands kept working on the VELUX solar shutter used to develop this.
+  This is not guaranteed for other motors: keep access to the motor button.
+* Only that shutter has been paired for real, with the tool this assistant was
+  ported from. Windows and other brands, including Somfy, have not been tested.
+* A motor that already has a two-way controller does not answer. The assistant
+  never removes a controller and never resets a motor.
+* The key is stored in `.storage/airsend.two_way`, which is part of the Home
+  Assistant backups. It is not encrypted. Without it, motors must be paired again.
+
+### Addresses in `airsend.yaml`
+
+A motor paired with another tool can be declared by hand. These addresses have
+priority over the assistant:
 
 ```yaml
 devices:
@@ -128,8 +157,8 @@ devices:
       interval: 1800                    # seconds, optional
 ```
 
-* Pairing is **not** part of this integration. The tested shutter gives its position
-  without asking for the two-way key, so do not store that key in Home Assistant.
+* The tested shutter gives its position without asking for the two-way key, so the
+  key is not needed here.
 * Movements still use the one-way channel. The position cannot be set, only read:
   Home Assistant shows it without a slider.
 * The position is read 10 s after an OPEN or CLOSE command and 6 s after a STOP,

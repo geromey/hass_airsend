@@ -375,6 +375,40 @@ class Device:
                     pass
                 return 500
 
+    async def async_open_pairing(self, category: int) -> bool:
+        """Ask an io-homecontrol motor to accept another controller.
+
+        Same command as the gear key of a VELUX remote, limited to one product
+        category. The motor answers by moving briefly. It is sent only once, and
+        never through the cloud API, which has no such command.
+        """
+        if not self._serviceurl or not self._spurl or self._channel.get("id") != CHANNEL_IO:
+            return False
+        payload = json.dumps({
+            "wait": True,
+            "channel": {**self._channel, "seed": category},
+            "thingnotes": {"notes": [{"method": "PUT", "type": "DATA", "value": "0x2e00"}]},
+        })
+        headers = {
+            "Authorization": "Bearer " + self._spurl,
+            "content-type": "application/json",
+            "User-Agent": "hass_airsend",
+        }
+        try:
+            async with get_box(self._spurl).command(), self._client() as session:
+                async with session.post(
+                    self._serviceurl + "airsend/transfer",
+                    headers=headers,
+                    data=payload,
+                    timeout=aiohttp.ClientTimeout(total=12),
+                ) as response:
+                    if response.status != 200:
+                        return False
+                    return (await response.json(content_type=None)).get("type") == 1
+        except (*NETWORK_ERRORS, ValueError, AttributeError) as err:
+            _LOGGER.debug("Pairing command '%s': %s", self._name, repr(err))
+            return False
+
     async def async_transfer(self, note, entity_id=None) -> "TransferResult":
         """Send a command (async)."""
         status_code = 404

@@ -26,6 +26,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from homeassistant.helpers.aiohttp_client import async_get_clientsession
     from .coordinator import AirSendCoordinator
     from .device import Device
+    from .two_way import TwoWayStore
 
     hass.data.setdefault(DOMAIN, {})
     session = async_get_clientsession(hass)
@@ -48,9 +49,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     devices_config = entry.data.get("devices", {})
 
+    two_way = await TwoWayStore.async_load(hass)
     coordinators = {}
     for name, options in devices_config.items():
-        device = Device(name, options, internal_url, session)
+        device = Device(name, two_way.with_position(options), internal_url, session)
         coordinator = AirSendCoordinator(hass, device)
         coordinators[name] = coordinator
 

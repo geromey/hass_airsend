@@ -6,9 +6,11 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.const import CONF_INTERNAL_URL
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import DOMAIN, load_airsend_yaml, get_internal_url
+from .pairing_flow import PairingFlow
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -39,6 +41,12 @@ class AirSendConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle the AirSend config flow."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        """Return the two-way pairing assistant."""
+        return PairingFlow()
 
     async def async_step_user(self, user_input=None):
         """First step: detect URL, test connection, load devices."""

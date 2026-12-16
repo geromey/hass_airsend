@@ -1,0 +1,346 @@
+"""Pair a two-way io-homecontrol controller with one motor, through an AirSend Duo.
+
+The one-way command already known by the motor opens the pairing window (see
+``Device.async_open_pairing``). This module then looks for the motor, gives it
+the key of the controller and checks that the motor really holds that key.
+
+It is a port of the Rust driver that paired a real VELUX shutter: the requests
+sent to the box are the same. Nothing here can move a shutter, reset a motor or
+remove another controller. All functions are blocking.
+"""
+from dataclasses import dataclass
+from enum import Enum
+import secrets
+import time
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from . import io2w
+from .io2w import IDLE, RX, Io2wError
+
+# Public constant of the protocol. The secret is the key of the controller.
+TRANSFER_KEY = bytes.fromhex("34c3466ed88f4e8e16aa473949884373")
+
+# Bytes read for a challenge or an acknowledgement, also the short request size.
+SHORT = 24
+LONG = io2w.SENT
+DISCOVERY_SIZE = 54
+# The motor answers a discovery on one of the three io-homecontrol frequencies.
+FREQUENCIES = (868_250_000, 868_950_000, 869_850_000)
+LISTEN_TIME = 2.0
+CALL_TIME = 1.6
+POLLS = 64
+
+MANUFACTURERS = {1: "VELUX", 2: "Somfy"}
+
+
+class Kind(Enum):
+    """Product category: one-way destination and two-way type."""
+
+    SHUTTER = 2
+    WINDOW = 4
+
+    @property
+    def category(self) -> int:
+        """Return the one-way destination reaching only this category."""
+        return self.value << 6 | 0x3F
+
+
+class Outcome(Enum):
+    """Result of the key exchange."""
+
+    SILENT = "silent"            # No challenge. No key sent.
+    REFUSED = "refused"          # The motor refused.
+    CONFIRMED = "confirmed"      # The motor acknowledged the key.
+    UNCONFIRMED = "unconfirmed"  # Key sent, answer lost: the motor may hold it.
+
+
+@dataclass(frozen=True)
+class Motor:
+    """Motor found by a discovery."""
+
+    address: bytes
+    type: int
+    manufacturer: int
+
+
+def new_controller() -> bytes:
+    """Return a random controller address."""
+    address = bytearray(secrets.token_bytes(3))
+    address[0] = address[0] & 0x3F | 0x80
+    return bytes(address)
+
+
+# --- Frames ---------------------------------------------------------------
+
+
+def _frame(flags: int, control: int, target: bytes, hub: bytes, command: int, data=b"") -> bytes:
+    if (
+        len(target) != 3 or len(hub) != 3 or target == hub or not hub[0]
+        or hub == b"\xff" * 3 or target in (bytes(3), b"\xff" * 3)
+    ):
+        raise Io2wError("invalid io-homecontrol address")
+    return bytes([flags | 8 + len(data), control]) + target + hub + bytes([command]) + data
+
+
+def _block(key: bytes, transcript: bytes, challenge: bytes) -> bytes:
+    """Encrypt the block that binds a challenge to a command."""
+    checksum = 0
+    for byte in transcript:
+        feedback = 0x555B if checksum & 0x8000 else 0
+        checksum = ((checksum ^ byte) << 1 & 0xFFFF) ^ feedback
+    block = transcript[:8].ljust(8, b"\x55") + checksum.to_bytes(2, "big") + challenge
+    encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()  # One block only
+    return encryptor.update(block) + encryptor.finalize()
+
+
+def key_transfer(hub: bytes, motor: bytes, key: bytes, challenge: bytes) -> bytes:
+    """Build the key transfer, masked by the challenge of the motor."""
+    mask = _block(TRANSFER_KEY, b"\x31", challenge)
+    return _frame(0, 0x20, motor, hub, 0x32, bytes(a ^ b for a, b in zip(mask, key)))
+
+
+def proof(hub: bytes, motor: bytes, key: bytes, previous: bytes, challenge: bytes) -> bytes:
+    """Prove that the previous command comes from a controller holding the key."""
+    return _frame(0, 0x20, motor, hub, 0x3D, _block(key, previous[8:], challenge)[:6])
+
+
+def roll_call(hub: bytes, key: bytes, challenge: bytes) -> bytes:
+    """Build a call that only devices holding the same key answer."""
+    data = challenge + _block(key, b"\x2a", challenge)[:6]
+    return _frame(0xC0, 0x30, b"\0\0\x3b", hub, 0x2A, data)
+
+
+# --- Discovery ------------------------------------------------------------
+
+
+def _discovery_fifo(hub: bytes) -> bytes:
+    """Encode the request with its own preamble and synchronization."""
+    bits = io2w._bits(_frame(0xC0, 0x10, b"\0\0\x3f", hub, 0x28)) + [1] * 41
+    bits += [0] * (-len(bits) % 8)
+    body = bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8))
+    return b"\xaa" * 32 + b"\xff\xb3" + body
+
+
+def _listening(word: bytes) -> bytearray:
+    profile = bytearray(io2w.LISTEN)
+    profile[6:8] = b"\x40\x47"
+    profile[10] = 32
+    profile[17:20] = word
+    profile[27] = 0x33
+    return profile
+
+
+def _discovery_answer(payload: bytes, word: bytes, hub: bytes) -> Motor | None:
+    if (
+        len(payload) != 59 or payload[0] != 2 or payload[2:4] != b"\x20\x21"
+        or payload[42:48] != word + b"\xba\x83\x05"
+    ):
+        return None
+    frame = io2w.decode(payload[5:37])
+    if frame is None or len(frame) != 18 or frame[0] & 0x20 or frame[8] != 0x29:
+        return None
+    source = frame[5:8]
+    if frame[2:5] != hub or source in (bytes(3), b"\xff" * 3, hub):
+        return None
+    return Motor(source, int.from_bytes(frame[9:11], "big"), frame[14])
+
+
+def _discover_once(session, hub: bytes, word: bytes, send_word: bytes) -> set[Motor]:
+    """Send one discovery, then listen on a single frequency."""
+    session.idle()
+    time.sleep(0.15)
+    if session.spi((0xF5, 1))[0] != IDLE:
+        raise Io2wError("the radio did not stop")
+    session.spi((0x3A, 0), (0x3B, 0))
+    listen = _listening(word)
+    send = _listening(send_word)[:51]
+    send[10], send[22], send[27] = DISCOVERY_SIZE, 0, 0x30
+    session.exchange(0x125, bytes(send), 50)
+    session.exchange(0x123, io2w._reads(32), 0)
+    check = ((0xC0, 25), (0xF5, 1), (0xFB, 1), (0xFA, 1), (0xFE, 8))
+    before = session.spi(*check)
+    if before[:25] != send[4:29] or before[25:28] != bytes([IDLE, 0, 0]) or not before[28]:
+        raise Io2wError("the radio profile was not applied")
+    load = bytes([1, DISCOVERY_SIZE + 1, 0, 0x7F]) + _discovery_fifo(hub)
+    session.exchange(0x125, load, len(load) - 1)
+    loaded = before[:27] + bytes([DISCOVERY_SIZE]) + before[28:]
+    if session.spi(*check) != loaded or session.spi(*check) != loaded:
+        raise Io2wError("the request was not loaded")
+    # Transmit, wait for the end and listen, all in one request to the box.
+    seen = len(session.events)
+    poll = bytes([2, 0, 0xF5, 0, 2, 0, 0xFA, 0])
+    run = bytes([1, 1, 0, 0x35]) + poll * POLLS + bytes(listen[1:])
+    _check_transmission(session.exchange(0x125, run, len(run) - 1))
+    try:
+        session.receive(0x125, LISTEN_TIME)
+    except TimeoutError:
+        pass
+    else:
+        raise Io2wError("unexpected answer from the box")
+    status = session.spi((0xC0, 25), (0xF5, 1), (0xFA, 1))
+    if status != bytes(listen[4:29]) + bytes([RX, 0]):
+        raise Io2wError("unexpected radio state")
+    answers = (_discovery_answer(event, word, hub) for event in session.events[seen:])
+    return {motor for motor in answers if motor}
+
+
+def _check_transmission(reply: bytes) -> None:
+    end = 3 + 8 * POLLS
+    if reply[:2] != b"\x01\0" or reply[end:end + 2] != b"\x30\0":
+        raise Io2wError("unexpected register answer")
+    sent, left, state = False, DISCOVERY_SIZE, None
+    for i in range(3, end, 8):
+        state, count = reply[i + 3], reply[i + 7]
+        if count > left or state == 0x16:
+            raise Io2wError("the transmission failed")
+        left = count
+        sent |= state == 0x13
+    if not sent or state != IDLE or left:
+        raise Io2wError("the transmission failed")
+
+
+def discover(address, key: bytes, hub: bytes, channel: tuple[int, int], stop=None) -> set[Motor]:
+    """Return the motors waiting for a controller. Pairs nothing.
+
+    A motor that already has a two-way controller does not answer.
+    """
+
+    def job(session, word, prefix):
+        if session.payload_limit < 572:
+            raise Io2wError("unsupported AirSend box")
+        for frequency in FREQUENCIES:
+            io2w._check(stop)
+            found = _discover_once(session, hub, io2w.frequency_word(prefix, frequency), word)
+            if found:
+                return found
+        return set()
+
+    return io2w.converse(address, key, channel, job, stop, verify_memory=True)
+
+
+# --- Key exchange ---------------------------------------------------------
+
+
+class _Exchange:
+    """Requests sent to one motor, with automatic switching to reception."""
+
+    def __init__(self, session, hub: bytes, motor: bytes, read: int, first: int) -> None:
+        self._session = session
+        self._hub = hub
+        self._motor = motor
+        self._read = read
+        self._first = first
+
+    def rest(self) -> None:
+        """Prepare the radio for a new request."""
+        session = self._session
+        session.idle()
+        session.spi((0x3A, 0), (0x3B, 0))
+        session.exchange(0x125, bytes([1, 2, 0, 0x06, self._first]), 4)
+        if session.spi((0xF5, 1), (0xFA, 1), (0xFB, 1)) != bytes([IDLE, 0, 0]):
+            raise Io2wError("the radio is not ready")
+
+    def send(self, fifo: bytes, wait: float, wake: float = 0) -> bytes | None:
+        """Send once and return the answer of this motor, if any."""
+        session = self._session
+        seen = len(session.events)
+        load = bytes([1, len(fifo) + 1, 0, 0x7F]) + fifo
+        if wake:
+            start = time.monotonic()
+            session.spi((0x35, 0))
+            time.sleep(max(0.0, wake - (time.monotonic() - start)))
+        else:
+            load += b"\x01\0\x35"
+        session.exchange(0x125, load, len(load) - 1)
+        deadline = time.monotonic() + wait
+        while True:
+            while seen == len(session.events):
+                if (left := deadline - time.monotonic()) <= 0:
+                    return None
+                try:
+                    if session.receive(0x125, left, until_event=True) is not None:
+                        raise Io2wError("unexpected answer from the box")
+                except TimeoutError:
+                    pass
+            frame = io2w._received(session.events[seen], self._read)
+            seen += 1
+            if (
+                frame is not None and not frame[0] & 0x20
+                and frame[2:5] == self._hub and frame[5:8] == self._motor
+            ):
+                return frame
+            session.spi((0x36, 0), (0x3A, 0), (0x34, 0))
+
+
+def _challenge(frame: bytes | None) -> bytes | None:
+    return frame[9:] if frame and frame[8] == 0x3C and len(frame) == 15 else None
+
+
+def install_key(
+    address, key: bytes, hub: bytes, motor: bytes, channel: tuple[int, int],
+    system_key: bytes, stop=None,
+) -> Outcome:
+    """Give the key to a motor found by ``discover``.
+
+    Save the key before calling: the motor may keep it even if its answer is
+    lost. Once the exchange has started, ``stop`` is ignored until it ends.
+    """
+    acknowledge = io2w.encode(_frame(0x40, 0x20, motor, hub, 0x2C), SHORT)
+    begin = io2w.encode(_frame(0x40, 0x20, motor, hub, 0x31), SHORT)
+
+    def job(session, word, _prefix):
+        io2w._install(session, io2w._profile(word, SHORT, SHORT), SHORT)
+        exchange = _Exchange(session, hub, motor, SHORT, SHORT)
+        for _ in range(3):
+            io2w._check(stop)
+            exchange.rest()
+            if frame := exchange.send(acknowledge, 0.4):
+                if frame[8] == 0xFE:
+                    return Outcome.REFUSED
+                break
+        time.sleep(0.3)
+        outcome = Outcome.SILENT
+        for _ in range(3):
+            if outcome is Outcome.SILENT:
+                io2w._check(stop)
+            exchange.rest()
+            frame = exchange.send(begin, 0.6)
+            if frame and frame[8] == 0xFE:
+                return Outcome.REFUSED
+            if (challenge := _challenge(frame)) is None:
+                continue
+            transfer = key_transfer(hub, motor, system_key, challenge)
+            outcome = Outcome.UNCONFIRMED
+            frame = exchange.send(io2w.encode(transfer, LONG), 0.6)
+            if (challenge := _challenge(frame)) is not None:
+                answer = proof(hub, motor, system_key, transfer, challenge)
+                frame = exchange.send(io2w.encode(answer, LONG), 0.6)
+            if frame and frame[8] == 0x33:
+                return Outcome.CONFIRMED
+            if frame and frame[8] == 0xFE:
+                return Outcome.REFUSED
+        return outcome
+
+    return io2w.converse(address, key, channel, job, stop, verify_memory=True)
+
+
+def holds_key(
+    address, key: bytes, hub: bytes, motor: bytes, channel: tuple[int, int],
+    system_key: bytes, stop=None,
+) -> bool:
+    """Return True if the motor proves that it holds the key."""
+
+    def job(session, word, _prefix):
+        io2w._install(session, io2w._profile(word), io2w.READ)
+        exchange = _Exchange(session, hub, motor, io2w.READ, LONG)
+        for _ in range(4):
+            io2w._check(stop)
+            call = io2w.encode(roll_call(hub, system_key, secrets.token_bytes(6)), LONG)
+            exchange.rest()
+            frame = exchange.send(call, CALL_TIME, io2w.WAKE)
+            if frame and frame[8] == 0x2B:
+                return True
+        return False
+
+    return io2w.converse(address, key, channel, job, stop, verify_memory=True)

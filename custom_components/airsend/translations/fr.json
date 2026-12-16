@@ -34,5 +34,67 @@
         "name": "Position intermédiaire"
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lire la position réelle d'un volet io-homecontrol",
+        "description": "Home Assistant commande déjà ce volet en mode 1W. L'assistant se sert de cette commande pour ajouter une liaison 2W, qui donne la position réelle.\n\n**Associez un seul volet à la fois, en restant là où vous pouvez le voir.** Il va bouger brièvement. Aucun autre volet ne doit être en mode appairage.\n\nLes commandes actuelles devraient continuer à fonctionner, mais ce n'est pas garanti pour tous les moteurs. En cas de perte, il faudrait accéder au bouton du moteur.",
+        "data": {
+          "cover": "Volet",
+          "kind": "Type de produit",
+          "watching": "Je vois ce volet, et le bouton de son moteur est accessible en cas de besoin"
+        }
+      },
+      "moved": {
+        "title": "Qu'est-ce qui a bougé ?",
+        "description": "**{name}** aurait dû bouger brièvement, puis s'arrêter. Aucune clé n'a encore été envoyée.",
+        "menu_options": {
+          "pair": "Seul ce volet a bougé : l'associer",
+          "nothing_moved": "Rien n'a bougé",
+          "other_moved": "Un autre volet a bougé, ou plusieurs"
+        }
+      },
+      "check": {
+        "title": "Vérifier la position",
+        "description": "Le moteur détient la clé. Il indique que **{name}** est **ouvert à {position} %** (0 % = fermé). Est-ce exact ?",
+        "menu_options": {
+          "save": "Oui, utiliser cette position",
+          "wrong_position": "Non, c'est un autre volet"
+        }
+      }
+    },
+    "progress": {
+      "prepare": "Vérification de la radio, puis demande à **{name}** d'accepter un nouveau contrôleur. Regardez le volet : il devrait bouger brièvement.",
+      "pair": "Recherche du moteur de **{name}** et envoi de la clé. Cela prend environ une minute. N'utilisez pas les volets."
+    },
+    "error": {
+      "not_watching": "Confirmez que vous voyez le volet."
+    },
+    "abort": {
+      "no_covers": "Il ne reste aucun volet io-homecontrol à associer. Seuls les volets du canal 26848 avec un `spurl` local peuvent l'être.",
+      "other_device_waiting": "Un autre appareil proche est déjà en mode appairage. Rien n'a été envoyé à **{name}**. Attendez dix minutes, puis réessayez.",
+      "not_sent": "Le boîtier n'a pas confirmé la commande. Rien n'a été associé. Vérifiez que **{name}** répond encore, puis réessayez.",
+      "nothing_moved": "Rien n'a été associé. Vérifiez que **{name}** répond à ses commandes habituelles et que le type de produit est le bon, puis réessayez.",
+      "other_moved": "Rien n'a été associé. La même commande atteint un autre volet, donc le bon moteur ne peut pas être identifié avec certitude. Attendez dix minutes avant de relancer un appairage.",
+      "no_answer": "**{name}** n'a pas répondu. Rien n'a été associé. Il a peut-être déjà un contrôleur 2W, ou ne gère pas ce mode.",
+      "several_answers": "Plusieurs moteurs ont répondu. Rien n'a été associé, pour ne pas choisir le mauvais. Attendez dix minutes, puis réessayez.",
+      "wrong_type": "Le moteur qui a répondu n'est pas du type choisi, ou sa marque est inconnue. Rien n'a été associé.",
+      "silent": "Le moteur a été trouvé mais n'a pas commencé l'échange. Aucune clé n'a été envoyée. Réessayez.",
+      "refused": "Le moteur a refusé l'association. Vérifiez que **{name}** répond encore à ses commandes habituelles.",
+      "unconfirmed": "La clé a été envoyée, mais le moteur ne l'a pas confirmée. Relancez l'assistant avec le même volet : il vérifie d'abord si le moteur l'a gardée.",
+      "no_position": "Le moteur détient la clé mais n'a pas donné sa position. Relancez l'assistant avec le même volet pour terminer.",
+      "wrong_position": "La position n'est pas utilisée. Le moteur qui a répondu garde la clé, sans effet sur ses commandes habituelles.",
+      "interrupted": "Une autre commande a utilisé le boîtier. Relancez l'assistant avec le même volet.",
+      "box_error": "L'échange avec le boîtier a échoué. Consultez le journal de Home Assistant, puis relancez l'assistant avec le même volet."
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "shutter": "Volet roulant",
+        "window": "Fenêtre (non testé)"
+      }
+    }
   }
 }

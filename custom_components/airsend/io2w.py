@@ -1,8 +1,9 @@
 """Two-way io-homecontrol position reading through an AirSend Duo.
 
 This module talks to the box directly over UDP, because AirSendWebService only
-sends one-way io-homecontrol frames. It only ever sends the position request
-(0x03). It cannot move a shutter, pair a controller or change a key, and it
+sends one-way io-homecontrol frames. Its readings only send the position request
+(0x03). Pairing lives in pairing.py, which reuses the session defined here.
+A reading cannot move a shutter, pair a controller or change a key, and
 never writes to the memory of the box, which holds the rolling counters.
 
 It is a port of the Rust driver used to pair the shutter. The radio profile is
@@ -133,7 +134,7 @@ def decode(fifo: bytes) -> bytes | None:
 
 
 def position_request(hub: bytes, motor: bytes) -> bytes:
-    """Build the position request, the only frame this module can send."""
+    """Build the position request, the only frame a reading can send."""
     if (
         len(hub) != 3 or len(motor) != 3 or hub == motor or not hub[0]
         or hub == b"\xff" * 3 or motor in (bytes(3), b"\xff" * 3)
@@ -162,46 +163,48 @@ def parse_position(frame: bytes) -> Position:
 # --- Radio programs -------------------------------------------------------
 
 
-def _reads() -> bytes:
+def _reads(count: int = 44) -> bytes:
     """Program run by the box on each reception in the usual profile."""
     return (
-        bytes([0x11, 2, 0xFB, 0, 45, 0xFF]) + bytes(44)
+        bytes([0x11, 2, 0xFB, 0, count + 1, 0xFF]) + bytes(count)
         + bytes([2, 0xF5, 0, 7, 0xCD, 0, 0, 0, 0, 0, 0, 3, 0xC4, 0, 0, 2, 0xF4,
                  0, 3, 0x36, 0x3A, 0x34])
     )
 
 
-def _profile(word: bytes) -> bytes:
+def _profile(word: bytes, read: int = READ, sent: int = SENT) -> bytes:
+    """Read ``read`` bytes per reception and first transmit ``sent`` bytes."""
     profile = bytearray(LISTEN[:51])
     profile[6:8] = b"\x40\x47"
-    profile[7] = 0x40 | (READ // 4 - 1)
-    profile[10] = SENT
+    profile[7] = 0x40 | (read // 4 - 1)
+    profile[10] = sent
     profile[17:20] = word
-    profile[23] = 0x42
+    # Preamble of 24 bytes, or 8 bytes when the wake-up already extends it.
+    profile[23] = 0x42 if sent == SENT else 0x72
     profile[27] = 0x33  # Receive as soon as the transmission ends.
     return bytes(profile)
 
 
-def _on_event() -> bytes:
+def _on_event(read: int = READ) -> bytes:
     """Read the data, go idle, empty the buffer, prepare the next length."""
     return (
-        bytes([0x11, READ + 1, 0xFF]) + bytes(READ)
+        bytes([0x11, read + 1, 0xFF]) + bytes(read)
         + bytes([2, 0x36, 0x3A, 2, 0x06, SENT])
     )
 
 
-def _received(payload: bytes) -> bytes | None:
-    if len(payload) != READ + 8 or payload[0] != READ + 1:
+def _received(payload: bytes, read: int = READ) -> bytes | None:
+    if len(payload) != read + 8 or payload[0] != read + 1:
         return None
-    return decode(payload[2:2 + READ])
+    return decode(payload[2:2 + read])
 
 
-def frequency_word(prefix: bytes) -> bytes:
+def frequency_word(prefix: bytes, frequency: int = FREQUENCY_HZ) -> bytes:
     """Frequency setting for the reference clock declared by this box."""
     clock = 2 * int.from_bytes(prefix[1:4], "little")
     if prefix[0] != 3 or not 25_990_000 <= clock <= 26_010_000:
         raise Io2wError("unsupported AirSend box")
-    return ((FREQUENCY_HZ * 65536 + clock // 2) // clock).to_bytes(3, "big")
+    return ((frequency * 65536 + clock // 2) // clock).to_bytes(3, "big")
 
 
 # --- UDP session ----------------------------------------------------------
@@ -426,6 +429,28 @@ def read_position(
     ``verify_memory`` also compares the memory of the box before and after.
     """
     fifo = encode(position_request(hub, motor), SENT)
+
+    def job(session: _Session, word: bytes, _prefix: bytes) -> bytes | None:
+        _install(session, _profile(word), READ)
+        for _ in range(ATTEMPTS):
+            _check(stop)
+            if (frame := _ask(session, hub, motor, fifo, stop)) is not None:
+                return frame
+        return None
+
+    frame = converse(address, key, channel, job, stop, verify_memory)
+    if frame is None:
+        raise NoAnswer("the motor did not answer")
+    return parse_position(frame)
+
+
+def converse(address, key: bytes, channel: tuple[int, int], job, stop=None,
+             verify_memory: bool = False):
+    """Run ``job`` in a session with the box, then restore the usual radio profile.
+
+    ``job`` receives the session, the usual frequency word and the prefix of the
+    memory, which holds the reference clock.
+    """
     _check(stop)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         try:
@@ -449,32 +474,24 @@ def read_position(
             session.exchange(0x122, bytes([0, 0, 0, 9, 0x3D, 0]), 0)
             _check(stop)
             try:
-                frame = _converse(session, hub, motor, fifo, word, stop)
+                result = job(session, word, memory[:4])
             finally:
                 _restore(session, word)
             if verify_memory and session.memory() != memory:
-                raise Io2wError("the memory of the box changed during the reading")
+                raise Io2wError("the memory of the box changed during the exchange")
         finally:
             session.close()
-    if frame is None:
-        raise NoAnswer("the motor did not answer")
-    return parse_position(frame)
+    return result
 
 
-def _converse(session, hub, motor, fifo, word, stop) -> bytes | None:
+def _install(session: _Session, profile: bytes, read: int) -> None:
     session.idle()
     time.sleep(0.15)
-    profile = _profile(word)
     session.exchange(0x125, profile, len(profile) - 1)
-    session.exchange(0x123, _on_event(), 0)
+    session.exchange(0x123, _on_event(read), 0)
     check = session.spi((0xC0, 25), (0xF5, 1), (0xFE, 8))
     if check[:25] != profile[4:29] or check[25] != IDLE or not check[26]:
         raise Io2wError("the radio profile was not applied")
-    for _ in range(ATTEMPTS):
-        _check(stop)
-        if (frame := _ask(session, hub, motor, fifo, stop)) is not None:
-            return frame
-    return None
 
 
 def _restore(session: _Session, word: bytes) -> None:

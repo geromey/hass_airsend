@@ -9,7 +9,7 @@ import socket
 import struct
 import threading
 
-from custom_components.airsend import io2w
+from custom_components.airsend import io2w, pairing
 
 KEY = bytes(range(16))
 HUB = bytes([0x91, 2, 3])
@@ -29,6 +29,62 @@ def frame(command: int, data: bytes = b"", source: bytes = MOTOR) -> bytes:
     return bytes([0x80 | 8 + len(data), 0]) + HUB + source + bytes([command]) + data
 
 
+class FakeMotor:
+    """Motor in pairing mode. It computes the key like a real one would."""
+
+    def __init__(self, source=MOTOR, kind=0x0080, brand=1, behaviour="normal") -> None:
+        self.source = source
+        self.kind = kind
+        self.brand = brand
+        self.behaviour = behaviour
+        self.waiting = True
+        self.key: bytes | None = None
+        self._challenge = b""
+        self._hub = b""
+        self._previous = b""
+
+    def _answer(self, command: int, data: bytes = b"") -> list[bytes]:
+        head = bytes([0x80 | 8 + len(data), 0]) + self._hub + self.source
+        return [head + bytes([command]) + data]
+
+    def _ask(self, body: bytes, challenge: bytes) -> list[bytes]:
+        self._previous, self._challenge = body, challenge
+        return self._answer(0x3C, challenge)
+
+    def answer(self, body: bytes) -> list[bytes]:
+        command, self._hub = body[8], body[5:8]
+        if command == 0x28:
+            if not self.waiting:
+                return []
+            data = self.kind.to_bytes(2, "big") + bytes(3) + bytes([self.brand, 0x9D, 0xFF, 0xFF])
+            return [b"\xd1\0" + self._hub + self.source + b"\x29" + data]
+        if command == 0x2A:
+            good = self.key and pairing.roll_call(self._hub, self.key, body[9:15]) == body
+            return self._answer(0x2B) if good else []
+        if body[2:5] != self.source or self.behaviour == "silent":
+            return []
+        if command == 0x2C:
+            return self._answer(0x2D)
+        if command == 0x31:
+            return self._ask(body, bytes([1, 2, 3, 4, 5, 6]))
+        if command == 0x32:
+            if self.behaviour == "refuse":
+                return self._answer(0xFE, b"\x88")
+            mask = pairing._block(pairing.TRANSFER_KEY, b"\x31", self._challenge)
+            self.key = bytes(a ^ b for a, b in zip(mask, body[9:]))
+            if self.behaviour == "proof":
+                return self._ask(body, bytes([9, 8, 7, 6, 5, 4]))
+            return [] if self.behaviour == "lost" else self._answer(0x33)
+        if command == 0x3D:
+            good = pairing.proof(self._hub, self.source, self.key, self._previous, self._challenge)
+            assert body == good
+            return self._answer(0x33)
+        if command == 0x03:
+            reply = status(0x3100, source=self.source)
+            return [reply[:2] + self._hub + reply[5:]]
+        raise AssertionError(hex(command))
+
+
 class FakeDuo:
     """UDP server. ``replies`` holds the answers to the successive requests."""
 
@@ -44,6 +100,10 @@ class FakeDuo:
         self.memory[:4] = bytes([3, 1, 0x58, 0xC6])
         self.memory[12:22] = struct.pack("<HQ", *channel)
         self.closed = 0
+        self.motors: list[FakeMotor] = []  # motors waiting for a controller
+        self._read = 44
+        self._loaded = b""
+        self._transmitting = False
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._socket.bind(("127.0.0.1", 0))
         self.address = self._socket.getsockname()
@@ -108,12 +168,33 @@ class FakeDuo:
         else:
             # Writing to the memory (0x106) or anything else is forbidden.
             assert operation in (0x1FFF, 0x122, 0x123), hex(operation)
+            if operation == 0x123:
+                self._read = payload[1] - 1 if payload[2] == 0xFF else payload[4] - 1
         self._socket.sendto(self._signed(SESSION, raw[5], operation, reply), client)
         for body in answer or ():
-            self.state = io2w.IDLE
-            event = bytes([io2w.READ + 1, 0]) + io2w.encode(body, io2w.READ)
-            event += bytes([2, 0, 0, 2, 0, 0])
+            if body[8] == 0x29:
+                event = bytes([2, 0, 32, 33, 0]) + io2w.encode(body, 32)
+                event += bytes([2, 0, 1, 7, 0]) + bytes(self.regs[13:16]) + b"\xba\x83\x05"
+                event += bytes([3, 0, 0xFF, 0xB3, 2, 0, 180, 3, 0, 0, 0])
+            else:
+                self.state = io2w.IDLE
+                self.regs[6] = io2w.SENT
+                event = bytes([self._read + 1, 0]) + io2w.encode(body, self._read)
+                event += bytes([2, 0, 0, 2, 0, 0])
             self._socket.sendto(self._signed(SESSION | 0x80, 1, 0x123, event), client)
+
+    def _transmit(self, data: bytes):
+        """Receive a request and return the answers of the motors."""
+        assert self.regs[6] == len(data)
+        discovery = data.startswith(b"\xaa" * 32 + b"\xff\xb3")
+        body = io2w.decode(data[34:] if discovery else data)
+        assert body is not None
+        self.sent.append(body)
+        if self.on_request:
+            self.on_request()
+        if self.motors:
+            return [a for motor in self.motors for a in motor.answer(body)]
+        return self.replies.pop(0) if self.replies else ()
 
     def _spi(self, payload: bytes):
         assert payload[0] == 1
@@ -128,19 +209,25 @@ class FakeDuo:
                 self.state = io2w.RX
             elif command == 0x35 and not data:
                 self.state = 0x13
+                if self._loaded:
+                    answer = self._transmit(self._loaded)
+                    if self._loaded.startswith(b"\xaa"):
+                        assert (self.regs[18], self.regs[23]) == (0, 0x30)
+                        self._transmitting = True
+                    else:
+                        self.state = io2w.RX
+                        self._loaded = b""
             elif command == 0x40:
                 self.regs[:] = data[:25]
             elif command == 0x06:
                 self.regs[6] = data[0]
             elif command == 0x7F:
-                assert self.state == 0x13 and self.regs[6] == len(data)
-                body = io2w.decode(data)
-                assert body is not None
-                self.sent.append(body)
-                if self.on_request:
-                    self.on_request()
-                self.state = io2w.RX
-                answer = self.replies.pop(0) if self.replies else ()
+                if self.state == io2w.IDLE:
+                    self._loaded = data
+                else:
+                    assert self.state == 0x13
+                    answer = self._transmit(data)
+                    self.state = io2w.RX
             elif command == 0xC0:
                 out = bytes(self.regs)
             elif command == 0xCD:
@@ -151,7 +238,13 @@ class FakeDuo:
                 out = b"\x07" + bytes(7)
             elif command == 0xF5:
                 out = bytes([self.state])
+                if self._transmitting:
+                    self.state = io2w.IDLE
+                    self._transmitting = False
+                    self._loaded = b""
+            elif command == 0xFA:
+                out = bytes([len(self._loaded)])
             else:
-                assert command in (0x3A, 0x3B, 0xFA, 0xFB, 0xCA, 0xF4), hex(command)
+                assert command in (0x3A, 0x3B, 0x3D, 0xFB, 0xCA, 0xF4), hex(command)
             reply += bytes([size, 0, 0]) + out
         return reply, answer
