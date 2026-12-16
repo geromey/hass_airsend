@@ -1,7 +1,7 @@
 {
   "domain": "airsend",
   "name": "AirSend",
-  "after_dependencies": ["hassio"],
+  "after_dependencies": ["frontend", "hassio"],
   "categories": ["hubs_protocols.wireless_protocols", "blinds_curtains"],
   "codeowners": ["@devmel"],
   "config_flow": true,
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/devmel/hass_airsend/issues",
   "loggers": ["airsend"],
   "requirements": [],
-  "version": "4.1.1+position.2"
+  "version": "4.1.1+position.3"
 }

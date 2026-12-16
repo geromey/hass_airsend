@@ -14,7 +14,10 @@ _LOGGER = logging.getLogger(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Legacy YAML setup — no longer used for device loading."""
+    """Load the dashboard row. Devices are loaded from the config entry."""
+    from .dashboard import async_setup_dashboard
+
+    await async_setup_dashboard(hass)
     return True
 
 

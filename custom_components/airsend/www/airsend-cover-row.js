@@ -3,7 +3,9 @@
  *
  *   - type: custom:airsend-cover-row
  *     entity: cover.bedroom
- *     intermediate: button.bedroom_intermediate_position
+ *
+ * The intermediate position button of the same device is found automatically.
+ * Optional: "intermediate" (another button) and "intermediate_name" (label).
  */
 const UNAVAILABLE = "unavailable";
 
@@ -12,7 +14,7 @@ class AirSendCoverRow extends HTMLElement {
     if (!config.entity?.startsWith("cover.")) {
       throw new Error("entity must be a cover");
     }
-    if (!config.intermediate?.startsWith("button.")) {
+    if (config.intermediate && !config.intermediate.startsWith("button.")) {
       throw new Error("intermediate must be a button");
     }
     this._config = config;
@@ -26,8 +28,23 @@ class AirSendCoverRow extends HTMLElement {
     if (this._config) this._update();
   }
 
-  _build() {
-    const { entity, intermediate } = this._config;
+  _findIntermediate() {
+    if (this._config.intermediate) return this._config.intermediate;
+    const entities = this._hass.entities ?? {};
+    const device = entities[this._config.entity]?.device_id;
+    if (!device) return undefined;
+    return Object.values(entities).find(
+      (entry) =>
+        entry.device_id === device &&
+        entry.platform === "airsend" &&
+        entry.translation_key === "intermediate_position"
+    )?.entity_id;
+  }
+
+  _build(intermediate) {
+    const { entity } = this._config;
+    const intermediateName =
+      this._config.intermediate_name || this._hass.entities?.[intermediate]?.name;
     const controls = document.createElement("div");
     controls.style.cssText = "display:flex;flex:none;white-space:nowrap";
     this._buttons = [
@@ -35,10 +52,10 @@ class AirSendCoverRow extends HTMLElement {
       ["ui.card.cover.stop_cover", "Stop", "mdi:stop", "cover", "stop_cover", entity],
       [null, "Intermediate position", "mdi:window-shutter-settings", "button", "press", intermediate],
       ["ui.card.cover.close_cover", "Close", "mdi:arrow-down", "cover", "close_cover", entity],
-    ].map(([key, fallback, icon, domain, service, target]) => {
+    ].filter(([, , , , , target]) => target).map(([key, fallback, icon, domain, service, target]) => {
       const button = document.createElement("ha-icon-button");
       button.label =
-        (key ? this._hass.localize(key) : this._config.intermediate_name) || fallback;
+        (key ? this._hass.localize(key) : intermediateName) || fallback;
       button.title = button.label;
       const image = document.createElement("ha-icon");
       image.icon = icon;
@@ -54,11 +71,15 @@ class AirSendCoverRow extends HTMLElement {
     this._row.setAttribute("no-secondary", "");
     this._row.config = this._config;
     this._row.append(controls);
-    this.append(this._row);
+    this.replaceChildren(this._row);
   }
 
   _update() {
-    if (!this._row) this._build();
+    const intermediate = this._findIntermediate();
+    if (!this._row || intermediate !== this._intermediate) {
+      this._intermediate = intermediate;
+      this._build(intermediate);
+    }
     this._row.hass = this._hass;
     for (const { button, target } of this._buttons) {
       const state = this._hass.states[target];

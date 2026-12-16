@@ -153,22 +153,19 @@ local connection.
 
 ### Optional: show it on the same line as the cover
 
-Home Assistant shows the button on its own line. To put it next to STOP:
-
-1. Copy `www/airsend-cover-row.js` to `/config/www/`. If `/config/www/` did not
-   exist, restart Home Assistant.
-2. In the dashboard resources, add `/local/airsend-cover-row.js?v=1` as a
-   JavaScript module. Increase the number after each update of the file.
-3. Use this row in an **Entities** card:
+Home Assistant shows the button on its own line. The integration also provides a
+row that puts it next to STOP. There is no file to copy and no resource to add:
+use the row in an **Entities** card.
 
 ```yaml
 type: entities
 entities:
   - type: custom:airsend-cover-row
     entity: cover.bedroom
-    intermediate: button.bedroom_intermediate_position
-    intermediate_name: Intermediate position # optional, shown on hover
 ```
+
+The button of the same cover is found automatically. `intermediate` selects
+another button and `intermediate_name` changes the text shown on hover.
 
 ## One conversation at a time
 
