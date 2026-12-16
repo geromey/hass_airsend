@@ -200,7 +200,7 @@ async def test_lost_answer_is_recovered(hass, start, motor, duo, addon, monkeypa
     motor.behaviour = "lost"
     result = await start()
     motor.waiting = True
-    monkeypatch.setattr(pairing, "holds_key", lambda *a, **k: False)
+    monkeypatch.setattr(pairing, "verify", lambda *a, **k: (False, None))
     result = await start.step(result, {"next_step_id": "pair"})
     assert result["reason"] == "unconfirmed" and motor.key
     monkeypatch.undo()
@@ -211,6 +211,29 @@ async def test_lost_answer_is_recovered(hass, start, motor, duo, addon, monkeypa
     result = await start()
     assert result["step_id"] == "check"
     assert addon["payloads"] == [] and {body[8] for body in duo.sent} == {0x2A, 0x03}
+
+
+async def test_a_motor_that_holds_the_key_is_found_after_moving(
+    start, addon, motor, duo, monkeypatch
+) -> None:
+    """Seen on a real shutter: it got the key, then no longer answered."""
+    result = await start()
+    motor.waiting = True
+    verify, calls = pairing.verify, []
+
+    def late(*args, **kwargs):
+        calls.append(1)
+        return verify(*args, **kwargs) if len(calls) > 2 else (False, None)
+
+    monkeypatch.setattr(pairing, "verify", late)
+    result = await start.step(result, {"next_step_id": "pair"})
+    assert result["reason"] == "unconfirmed" and motor.key
+    motor.waiting = False
+    result = await start()
+    assert result["step_id"] == "moved"
+    motor.waiting = False
+    result = await start.step(result, {"next_step_id": "pair"})
+    assert result["step_id"] == "check"
 
 
 async def test_wrong_cover_is_not_used(hass, start, motor, hass_storage) -> None:

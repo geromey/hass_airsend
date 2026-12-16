@@ -142,10 +142,9 @@ class PairingFlow(config_entries.OptionsFlow):
         return self._progress("prepare", "prepare", self._prepare, "moved")
 
     async def _prepare(self) -> None:
-        if self._store.pending(self._device.channel):
-            # The key may already be in the motor: do not prepare it again.
-            if await self._finish_pending():
-                return
+        # The key may already be in the motor: do not prepare it again.
+        if await self._finish_pending():
+            return
         # A motor that answers now is another one, or this one after an attempt
         # that failed: only the user can tell. Never prepare a second motor.
         if found := await self._discover(1):
@@ -158,11 +157,11 @@ class PairingFlow(config_entries.OptionsFlow):
             raise _Stopped("not_sent")
 
     async def _finish_pending(self) -> bool:
+        """Use the motor of a previous attempt if it holds the key."""
         address = self._store.pending(self._device.channel)
-        if not await self._holds_key(address):
+        if not address or not await self._verify(address):
             return False
         self._motor = pairing.Motor(address, 0, 0)
-        await self._read_position()
         return True
 
     async def async_step_moved(self, user_input=None):
@@ -210,7 +209,11 @@ class PairingFlow(config_entries.OptionsFlow):
         return self._progress("pair", "pair", self._pair, "check")
 
     async def _pair(self) -> None:
-        motor = self._expected(await self._discover(DISCOVERIES))
+        found = await self._discover(DISCOVERIES)
+        # A motor that holds a key no longer answers a discovery
+        if not found and await self._finish_pending():
+            return
+        motor = self._expected(found)
         _, key = await self._store.async_controller()
         # Saved first: the motor may keep the key even if its answer is lost
         await self._store.async_set_motor(self._device.channel, motor.address, paired=False)
@@ -223,10 +226,9 @@ class PairingFlow(config_entries.OptionsFlow):
             outcome = pairing.Outcome.UNCONFIRMED
         if outcome in (pairing.Outcome.SILENT, pairing.Outcome.REFUSED):
             raise _Stopped(outcome.value)
-        if not await self._holds_key(motor.address):
+        if not await self._verify(motor.address):
             raise _Stopped("unconfirmed")
         self._motor = motor
-        await self._read_position()
 
     async def _discover(self, count: int) -> set[pairing.Motor]:
         """Return the motors that answered one of ``count`` discoveries."""
@@ -258,16 +260,11 @@ class PairingFlow(config_entries.OptionsFlow):
             raise _Stopped("wrong_type")
         return motor
 
-    async def _holds_key(self, address: bytes) -> bool:
+    async def _verify(self, address: bytes) -> bool:
+        """Return True if the motor holds the key, and keep its position."""
         _, key = await self._store.async_controller()
-        return await self._run(pairing.holds_key, address, system_key=key)
-
-    async def _read_position(self) -> None:
-        """Read the position. The pairing stays valid if this fails."""
-        try:
-            self._closed = (await self._run(io2w.read_position, self._motor.address)).closed
-        except io2w.Io2wError as err:
-            _LOGGER.warning("First position of '%s': %s", self._device.name, err)
+        holds, self._closed = await self._run(pairing.verify, address, system_key=key)
+        return holds
 
     async def async_step_check(self, user_input=None):
         """Let the user compare the position with the real cover."""

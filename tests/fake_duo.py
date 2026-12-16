@@ -109,6 +109,7 @@ class FakeDuo:
         self.glitches = 0  # profiles after which the radio listens again
         self.edges = False  # run the reception program when its signal changes
         self._restarts = True
+        self.only_woken: bool | None = None  # hears only long or short preambles
         self._noise = 0
         self.motors: list[FakeMotor] = []  # motors waiting for a controller
         self._read = 44
@@ -239,6 +240,8 @@ class FakeDuo:
                 self.state = 0x13
                 if self._loaded:
                     answer = self._transmit(self._loaded)
+                    if self.only_woken:
+                        answer = None
                     if self._loaded.startswith(b"\xaa"):
                         assert (self.regs[18], self.regs[23]) == (0, 0x30)
                         self._transmitting = True
@@ -264,6 +267,8 @@ class FakeDuo:
                 else:
                     assert self.state == 0x13
                     answer = self._transmit(data)
+                    if self.only_woken is False:
+                        answer = None
                     self.state = io2w.RX
             elif command == 0xC0:
                 out = bytes(self.regs)

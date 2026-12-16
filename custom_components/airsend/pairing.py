@@ -37,6 +37,7 @@ CALL_TIME = 1.6
 ACKNOWLEDGEMENTS = 6
 CHALLENGES = 14
 TRANSFERS = 3
+VERIFICATIONS = 8
 POLLS = 64
 
 MANUFACTURERS = {1: "VELUX", 2: "Somfy"}
@@ -264,10 +265,10 @@ class _Exchange:
         self._first = first
         self.steps: list[str] = []
 
-    def ask(self, command: int, fifo: bytes, wait: float) -> bytes | None:
+    def ask(self, command: int, fifo: bytes, wait: float, wake: float = 0) -> bytes | None:
         """Send once and note the codes exchanged, which are not secret."""
-        frame = self.send(fifo, wait)
-        self.steps.append(f"{command:02x}:{f'{frame[8]:02x}' if frame else '-'}")
+        frame = self.send(fifo, wait, wake)
+        self.steps.append(f"{command:02x}{'w' if wake else ''}:{f'{frame[8]:02x}' if frame else '-'}")
         return frame
 
     def rest(self) -> None:
@@ -376,22 +377,43 @@ def install_key(
     return io2w.converse(address, key, channel, job, stop, verify_memory=True)
 
 
-def holds_key(
+def verify(
     address, key: bytes, hub: bytes, motor: bytes, channel: tuple[int, int],
     system_key: bytes, stop=None,
-) -> bool:
-    """Return True if the motor proves that it holds the key."""
+) -> tuple[bool, float | None]:
+    """Return whether the motor proves that it holds the key, and its closure.
+
+    A resting motor needs a long preamble, but a motor that is still awake after
+    the pairing ignores it: use both in turn.
+    """
+    ask_position = io2w.encode(io2w.position_request(hub, motor), LONG)
 
     def job(session, word, _prefix):
-        io2w._install(session, io2w._profile(word), io2w.READ)
+        profile = bytearray(io2w._profile(word))
+        profile[23] = 0x72  # 24 bytes of preamble, for requests without wake-up
+        io2w._install(session, bytes(profile), io2w.READ)
         exchange = _Exchange(session, hub, motor, io2w.READ, LONG)
-        for _ in range(4):
-            io2w._check(stop)
-            call = io2w.encode(roll_call(hub, system_key, secrets.token_bytes(6)), LONG)
-            exchange.rest()
-            frame = exchange.send(call, CALL_TIME, io2w.WAKE)
-            if frame and frame[8] == 0x2B:
-                return True
-        return False
+
+        def repeat(command: int, answer: int, build) -> bytes | None:
+            for attempt in range(VERIFICATIONS):
+                io2w._check(stop)
+                exchange.rest()
+                frame = exchange.ask(command, build(), CALL_TIME, io2w.WAKE * (attempt % 2))
+                if frame and frame[8] == answer:
+                    return frame
+            return None
+
+        def call() -> bytes:
+            return io2w.encode(roll_call(hub, system_key, secrets.token_bytes(6)), LONG)
+
+        holds = closed = None
+        try:
+            holds = repeat(0x2A, 0x2B, call)
+            if holds and (frame := repeat(0x03, 0x04, lambda: ask_position)):
+                closed = io2w.parse_position(frame).closed
+        finally:
+            log = _LOGGER.info if closed is not None else _LOGGER.warning
+            log("Pairing check: %s", " ".join(exchange.steps))
+        return bool(holds), closed
 
     return io2w.converse(address, key, channel, job, stop, verify_memory=True)

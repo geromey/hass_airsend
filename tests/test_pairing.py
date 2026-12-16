@@ -27,6 +27,10 @@ def install(duo, **kwargs):
     return pairing.install_key(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET, **kwargs)
 
 
+def verify(duo, secret=SECRET):
+    return pairing.verify(duo.address, KEY, HUB, MOTOR, CHANNEL, secret)
+
+
 def commands(duo) -> list[int]:
     return [body[8] for body in duo.sent]
 
@@ -79,10 +83,9 @@ def test_key_exchange(behaviour, outcome, sent, held) -> None:
         assert commands(duo) == sent
         assert duo.motors[0].key == (SECRET if held else None)
         duo.sent.clear()
-        holds = pairing.holds_key(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET)
-        assert holds is held
-        assert pairing.holds_key(duo.address, KEY, HUB, MOTOR, CHANNEL, bytes(16)) is False
-        assert set(commands(duo)) == {0x2A}
+        assert verify(duo) == (held, 24.5 if held else None)
+        assert verify(duo, bytes(16)) == (False, None)
+        assert set(commands(duo)) == ({0x2A, 0x03} if held else {0x2A})
     assert duo.restored
 
 
@@ -156,7 +159,7 @@ def test_the_previous_program_does_not_fill_the_buffer_with_noise() -> None:
         for _ in range(3):
             assert len(pairing.discover(duo.address, KEY, HUB, CHANNEL)) == 1
         assert install(duo) is Outcome.CONFIRMED
-        assert pairing.holds_key(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET)
+        assert verify(duo) == (True, 24.5)
         position = io2w.read_position(duo.address, KEY, HUB, MOTOR, CHANNEL)
         assert position.closed == 24.5
     assert duo.restored
@@ -169,3 +172,14 @@ def test_insists_when_the_motor_misses_requests() -> None:
         duo.motors[0].deaf = 5
         assert install(duo) is Outcome.CONFIRMED
     assert commands(duo) == [0x2C] * 6 + [0x31] * 6 + [0x32]
+
+
+@pytest.mark.parametrize("awake", [True, False])
+def test_verifies_a_motor_awake_or_resting(awake) -> None:
+    """A motor awake ignores long preambles, and a resting one short ones."""
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor()]
+        duo.motors[0].key = SECRET
+        duo.only_woken = not awake
+        assert verify(duo) == (True, 24.5)
+        assert commands(duo) == ([0x2A, 0x03] if awake else [0x2A, 0x2A, 0x03, 0x03])
