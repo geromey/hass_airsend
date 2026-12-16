@@ -15,10 +15,13 @@ Only the standard library is used and all functions are blocking.
 from dataclasses import dataclass
 import hashlib
 import hmac
+import logging
 import re
 import socket
 import struct
 import time
+
+_LOGGER = logging.getLogger("airsend")
 
 PORT = 33863
 TIMEOUT = 2.0
@@ -36,6 +39,7 @@ SENT = 35
 WAKE = 0.6
 ANSWER = 0.6
 ATTEMPTS = 4
+INSTALLS = 4
 
 # Fully closed, in the unit used by the motor. Higher values are not positions.
 CLOSED = 0xC800
@@ -485,13 +489,38 @@ def converse(address, key: bytes, channel: tuple[int, int], job, stop=None,
 
 
 def _install(session: _Session, profile: bytes, read: int) -> None:
-    session.idle()
-    time.sleep(0.15)
-    session.exchange(0x125, profile, len(profile) - 1)
-    session.exchange(0x123, _on_event(read), 0)
-    check = session.spi((0xC0, 25), (0xF5, 1), (0xFE, 8))
-    if check[:25] != profile[4:29] or check[25] != IDLE or not check[26]:
-        raise Io2wError("the radio profile was not applied")
+    def install() -> str | None:
+        session.idle()
+        time.sleep(0.15)
+        session.exchange(0x125, profile, len(profile) - 1)
+        session.exchange(0x123, _on_event(read), 0)
+        check = session.spi((0xC0, 25), (0xF5, 1), (0xFE, 8))
+        return _difference(profile, check[:25], check[25:26], check[26])
+
+    _retry(install)
+
+
+def _retry(install) -> None:
+    """Install a radio profile, several times if needed.
+
+    The box sometimes leaves the radio in another state the first time, for a
+    reason that is not known. Nothing has been transmitted at this point.
+    """
+    problem = None
+    for attempt in range(INSTALLS):
+        if attempt:
+            _LOGGER.debug("Radio profile not applied, trying again: %s", problem)
+        if (problem := install()) is None:
+            return
+    raise Io2wError(f"the radio profile was not applied ({problem})")
+
+
+def _difference(profile: bytes, registers: bytes, state: bytes, power: int) -> str | None:
+    """Describe what differs from an idle radio with this profile, if anything."""
+    wrong = [f"{i:02x}" for i in range(25) if registers[i] != profile[4 + i]]
+    if not wrong and state == bytes([IDLE]) + bytes(len(state) - 1) and power:
+        return None
+    return f"registers {' '.join(wrong) or 'ok'}, state {state.hex()}, power {bool(power)}"
 
 
 def _restore(session: _Session, word: bytes) -> None:

@@ -123,3 +123,26 @@ def test_categories() -> None:
     for _ in range(50):
         address = pairing.new_controller()
         assert len(address) == 3 and address[0] & 0xC0 == 0x80
+
+
+def test_installs_the_radio_profile_again() -> None:
+    """Seen on the real box: nothing is transmitted until the radio is ready."""
+    for glitches in (1, io2w.INSTALLS - 1):
+        with FakeDuo() as duo:
+            duo.motors = [FakeMotor()]
+            duo.glitches = glitches
+            assert len(pairing.discover(duo.address, KEY, HUB, CHANNEL)) == 1
+            duo.glitches = glitches
+            assert install(duo) is Outcome.CONFIRMED
+            assert commands(duo) == [0x28, 0x2C, 0x31, 0x32]
+        assert duo.restored
+
+
+def test_gives_up_without_transmitting() -> None:
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor()]
+        duo.glitches = io2w.INSTALLS
+        with pytest.raises(io2w.Io2wError, match="registers ok, state 0d0000, power True"):
+            pairing.discover(duo.address, KEY, HUB, CHANNEL)
+        assert duo.sent == []
+    assert duo.restored

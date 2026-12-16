@@ -148,20 +148,25 @@ def _discovery_answer(payload: bytes, word: bytes, hub: bytes) -> Motor | None:
 
 def _discover_once(session, hub: bytes, word: bytes, send_word: bytes) -> set[Motor]:
     """Send one discovery, then listen on a single frequency."""
-    session.idle()
-    time.sleep(0.15)
-    if session.spi((0xF5, 1))[0] != IDLE:
-        raise Io2wError("the radio did not stop")
-    session.spi((0x3A, 0), (0x3B, 0))
     listen = _listening(word)
     send = _listening(send_word)[:51]
     send[10], send[22], send[27] = DISCOVERY_SIZE, 0, 0x30
-    session.exchange(0x125, bytes(send), 50)
-    session.exchange(0x123, io2w._reads(32), 0)
     check = ((0xC0, 25), (0xF5, 1), (0xFB, 1), (0xFA, 1), (0xFE, 8))
-    before = session.spi(*check)
-    if before[:25] != send[4:29] or before[25:28] != bytes([IDLE, 0, 0]) or not before[28]:
-        raise Io2wError("the radio profile was not applied")
+    before = b""
+
+    def install() -> str | None:
+        nonlocal before
+        session.idle()
+        time.sleep(0.15)
+        if (state := session.spi((0xF5, 1))[0]) != IDLE:
+            return f"state {state:02x} after stopping"
+        session.spi((0x3A, 0), (0x3B, 0))
+        session.exchange(0x125, bytes(send), 50)
+        session.exchange(0x123, io2w._reads(32), 0)
+        before = session.spi(*check)
+        return io2w._difference(send, before[:25], before[25:28], before[28])
+
+    io2w._retry(install)
     load = bytes([1, DISCOVERY_SIZE + 1, 0, 0x7F]) + _discovery_fifo(hub)
     session.exchange(0x125, load, len(load) - 1)
     loaded = before[:27] + bytes([DISCOVERY_SIZE]) + before[28:]

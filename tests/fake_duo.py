@@ -100,6 +100,7 @@ class FakeDuo:
         self.memory[:4] = bytes([3, 1, 0x58, 0xC6])
         self.memory[12:22] = struct.pack("<HQ", *channel)
         self.closed = 0
+        self.glitches = 0  # profiles after which the radio listens again
         self.motors: list[FakeMotor] = []  # motors waiting for a controller
         self._read = 44
         self._loaded = b""
@@ -170,6 +171,9 @@ class FakeDuo:
             assert operation in (0x1FFF, 0x122, 0x123), hex(operation)
             if operation == 0x123:
                 self._read = payload[1] - 1 if payload[2] == 0xFF else payload[4] - 1
+                if self.glitches:
+                    self.glitches -= 1
+                    self.state = io2w.RX
         self._socket.sendto(self._signed(SESSION, raw[5], operation, reply), client)
         for body in answer or ():
             if body[8] == 0x29:
