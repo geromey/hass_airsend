@@ -132,8 +132,8 @@ devices:
   without asking for the two-way key, so do not store that key in Home Assistant.
 * Movements still use the one-way channel. The position cannot be set, only read:
   Home Assistant shows it without a slider.
-* The position is read 30 s after a movement and 6 s after a STOP, until it is
-  stable, then at each `interval`. A movement started from another remote is only
+* The position is read 10 s after an OPEN or CLOSE command and 6 s after a STOP,
+  then every 10 s until it is stable, then at each `interval`. A movement started from another remote is only
   seen at the next reading. `homeassistant.update_entity` reads it on demand.
 * Each reading wakes the motor up. Its effect on the battery of a solar shutter
   has not been measured: avoid short intervals.

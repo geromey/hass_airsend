@@ -18,10 +18,11 @@ START_DELAY = 10
 DEFAULT_INTERVAL = 30 * 60
 MIN_INTERVAL = 60
 # First reading after a movement or a STOP, then until the position is stable.
-MOVE_DELAY = 30
+# The motor also answers while moving. A full travel takes about a minute.
+MOVE_DELAY = 10
 STOP_DELAY = 6
 SETTLE_DELAY = 10
-SETTLE_READS = 6
+SETTLE_READS = 10
 # The addon may still be sending a command after having answered.
 QUIET = 4
 RETRY_DELAY = 60

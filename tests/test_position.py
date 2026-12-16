@@ -105,7 +105,7 @@ async def test_movement_is_followed_until_it_ends(hass, addon, motor, clock) -> 
     # The command proves nothing: keep the last position and say it is stale
     assert (state.state, state.attributes["current_position"]) == ("opening", 0)
     assert state.attributes["position_stale"] is True
-    for delay, expected in ((31, ("opening", 40)), (11, ("opening", 80)), (11, ("open", 100))):
+    for delay, expected in ((11, ("opening", 40)), (11, ("opening", 80)), (11, ("open", 100))):
         await clock(delay)
         state = hass.states.get(ENTITY)
         assert (state.state, state.attributes["current_position"]) == expected
