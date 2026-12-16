@@ -1,0 +1,211 @@
+"""Tests for the real position of a two-way cover in Home Assistant."""
+from datetime import timedelta
+
+import pytest
+
+from homeassistant.core import HomeAssistant, State
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+
+try:  # Home Assistant >= 2026.11
+    from pytest_homeassistant.common import async_fire_time_changed, mock_restore_cache
+except ImportError:  # older Home Assistant
+    from pytest_homeassistant_custom_component.common import (
+        async_fire_time_changed,
+        mock_restore_cache,
+    )
+
+from custom_components.airsend import io2w, position
+from custom_components.airsend.io2w import Position
+
+from .conftest import make_entry
+
+ENTITY = "cover.mezzanine"
+COVER = {
+    "type": 4098,
+    "spurl": "sp://0123456789abcdef@192.0.2.1",
+    "channel": {"id": 26848, "source": 123456789},
+    "position": {"controller": "910203", "motor": "010209"},
+}
+
+
+class Motor:
+    """Replace the UDP reading by a list of results."""
+
+    def __init__(self) -> None:
+        self.results = []
+        self.reads = 0
+
+    def read(self, address, key, hub, motor, channel, stop=None):
+        assert (address, hub.hex(), motor.hex()) == (("192.0.2.1", 33863), "910203", "010209")
+        assert channel == (26848, 123456789)
+        self.reads += 1
+        result = self.results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return Position(*result)
+
+
+@pytest.fixture
+def motor(monkeypatch) -> Motor:
+    fake = Motor()
+    monkeypatch.setattr(io2w, "read_position", fake.read)
+    monkeypatch.setattr(position, "QUIET", 0)
+    return fake
+
+
+@pytest.fixture
+def clock(hass: HomeAssistant):
+    async def advance(seconds: float) -> None:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=seconds))
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    return advance
+
+
+async def _setup(hass: HomeAssistant, cover=COVER):
+    entry = make_entry({"mezzanine": cover})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def _call(hass: HomeAssistant, service: str) -> None:
+    await hass.services.async_call("cover", service, {"entity_id": ENTITY}, blocking=True)
+
+
+async def test_position_is_an_opening(hass, addon, motor, clock) -> None:
+    motor.results = [(24.5, 24.5)]
+    await _setup(hass)
+    await clock(11)
+    state = hass.states.get(ENTITY)
+    assert state.state == "open"
+    assert state.attributes["current_position"] == 76
+    assert state.attributes["position_stale"] is False
+    # Readable but not settable: open, close and stop only
+    assert state.attributes["supported_features"] == 11
+    # No address of the two-way link in the state machine
+    assert "910203" not in str(state.attributes) and "010209" not in str(state.attributes)
+
+
+async def test_fully_closed(hass, addon, motor, clock) -> None:
+    motor.results = [(100.0, 100.0)]
+    await _setup(hass)
+    await clock(11)
+    assert hass.states.get(ENTITY).state == "closed"
+
+
+async def test_movement_is_followed_until_it_ends(hass, addon, motor, clock) -> None:
+    motor.results = [(100.0, 100.0), (60.0, 0.0), (20.0, 0.0), (0.0, 0.0)]
+    await _setup(hass)
+    await clock(11)
+    await _call(hass, "open_cover")
+    state = hass.states.get(ENTITY)
+    # The command proves nothing: keep the last position and say it is stale
+    assert (state.state, state.attributes["current_position"]) == ("opening", 0)
+    assert state.attributes["position_stale"] is True
+    for delay, expected in ((31, ("opening", 40)), (11, ("opening", 80)), (11, ("open", 100))):
+        await clock(delay)
+        state = hass.states.get(ENTITY)
+        assert (state.state, state.attributes["current_position"]) == expected
+    reads = motor.reads
+    await clock(60)
+    assert motor.reads == reads
+
+
+async def test_command_without_effect(hass, addon, motor, clock) -> None:
+    """A shutter that ignored the command shows where it really is."""
+    motor.results = [(33.5, 33.5), (33.5, 33.5)]
+    await _setup(hass)
+    await clock(11)
+    await _call(hass, "open_cover")
+    await clock(31)
+    state = hass.states.get(ENTITY)
+    assert (state.state, state.attributes["current_position"]) == ("open", 66)
+    assert state.attributes["position_stale"] is False
+
+
+async def test_stop_is_read_soon(hass, addon, motor, clock) -> None:
+    motor.results = [(0.0, 0.0), (40.0, 40.0)]
+    await _setup(hass)
+    await clock(11)
+    await _call(hass, "stop_cover")
+    await clock(7)
+    assert hass.states.get(ENTITY).attributes["current_position"] == 60
+
+
+async def test_failure_keeps_the_last_position(hass, addon, motor, clock, caplog) -> None:
+    motor.results = [(50.0, 50.0), io2w.NoAnswer("the motor did not answer"), (None, None), (10.0, 10.0)]
+    await _setup(hass)
+    await clock(11)
+    for _ in range(2):
+        await clock(position.DEFAULT_INTERVAL + 1)
+        state = hass.states.get(ENTITY)
+        assert (state.state, state.attributes["current_position"]) == ("open", 50)
+        assert state.attributes["position_stale"] is True
+    # Only the first failure in a row is a warning
+    assert sum(r.levelname == "WARNING" and "not updated" in r.message for r in caplog.records) == 1
+    await clock(61)
+    state = hass.states.get(ENTITY)
+    assert state.attributes["current_position"] == 90
+    assert state.attributes["position_stale"] is False
+
+
+async def test_interrupted_reading_is_repeated(hass, addon, motor, clock, monkeypatch) -> None:
+    monkeypatch.setattr(position, "QUIET", 5)
+    motor.results = [io2w.Interrupted("interrupted"), (50.0, 50.0)]
+    await _setup(hass)
+    await clock(11)
+    assert hass.states.get(ENTITY).state == "unknown"
+    await clock(6)
+    assert hass.states.get(ENTITY).attributes.get("current_position") == 50
+
+
+async def test_restart_keeps_a_stale_position(hass, addon, motor) -> None:
+    mock_restore_cache(hass, [State(ENTITY, "open", {"current_position": 76})])
+    await _setup(hass)
+    state = hass.states.get(ENTITY)
+    assert (state.state, state.attributes["current_position"]) == ("open", 76)
+    assert state.attributes["position_stale"] is True
+
+
+async def test_update_entity_reads_now(hass, addon, motor, clock) -> None:
+    motor.results = [(0.0, 0.0), (30.0, 30.0)]
+    await _setup(hass)
+    await clock(11)
+    await async_setup_component(hass, "homeassistant", {})
+    await hass.services.async_call(
+        "homeassistant", "update_entity", {"entity_id": ENTITY}, blocking=True
+    )
+    await clock(1)
+    assert hass.states.get(ENTITY).attributes["current_position"] == 70
+
+
+async def test_unload_stops_reading(hass, addon, motor, clock) -> None:
+    motor.results = [(0.0, 0.0)]
+    entry = await _setup(hass)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await clock(position.DEFAULT_INTERVAL + 1)
+    assert motor.reads == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"position": {"controller": 910203, "motor": "010209"}},
+        {"position": "yes"},
+        {"spurl": "sp://0123456789abcdef@[fe80::1]"},
+        {"channel": {"id": 26848}},
+    ],
+)
+async def test_invalid_options_keep_the_cover(hass, addon, motor, clock, caplog, change) -> None:
+    """A mistake in the options only disables the reading."""
+    await _setup(hass, {**COVER, **change})
+    await clock(11)
+    assert motor.reads == 0
+    assert "Position of 'mezzanine' not read" in caplog.text
+    assert "0123456789abcdef" not in caplog.text
+    assert "position_stale" not in hass.states.get(ENTITY).attributes
+    await _call(hass, "open_cover")
+    assert addon["payloads"]

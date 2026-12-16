@@ -1,18 +1,23 @@
 """AirSend covers."""
+import logging
 from typing import Any
 
 from .device import TransferResult
 from .coordinator import AirSendCoordinator
+from .io2w import Io2wError
+from .position import PositionTracker
 
-from homeassistant.components.cover import CoverEntity
+from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
+
+_LOGGER = logging.getLogger(DOMAIN)
 
 
 async def async_setup_entry(
@@ -42,6 +47,16 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         self._closed = None
         if coordinator.device.is_cover_with_position:
             self._attr_current_cover_position = 50
+        self._tracker: PositionTracker | None = None
+        if self._device.position_config is not None:
+            try:
+                self._tracker = PositionTracker(hass, self._device, self._position_updated)
+            except Io2wError as err:
+                _LOGGER.error("Position of '%s' not read: %s", self._device.name, err)
+
+    @callback
+    def _position_updated(self) -> None:
+        self.async_write_ha_state()
 
     @property
     def unique_id(self):
@@ -64,6 +79,12 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         attrs = self._device.extra_state_attributes or {}
         if self._device.is_inverted:
             attrs = {**attrs, "inverted": True}
+        if self._tracker:
+            attrs = {
+                **attrs,
+                "position_stale": self._tracker.stale,
+                "position_updated": self._tracker.updated_at,
+            }
         return attrs or None
 
     @property
@@ -71,11 +92,37 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         return True
 
     @property
+    def supported_features(self) -> CoverEntityFeature:
+        if self._tracker and not self._device.is_cover_with_position:
+            # The position can be read, but not set through a one-way command
+            return (
+                CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
+            )
+        return super().supported_features
+
+    @property
+    def current_cover_position(self) -> int | None:
+        if self._tracker:
+            return self._tracker.position
+        return self._attr_current_cover_position
+
+    @property
+    def is_opening(self) -> bool | None:
+        return self._tracker.moving == "opening" if self._tracker else None
+
+    @property
+    def is_closing(self) -> bool | None:
+        return self._tracker.moving == "closing" if self._tracker else None
+
+    @property
     def device_info(self) -> DeviceInfo:
         return self._device.device_info
 
     @property
     def is_closed(self):
+        if self._tracker:
+            position = self._tracker.position
+            return None if position is None else position == 0
         if self._device.is_async and self._hass:
             component = self._hass.states.get(self.entity_id)
             if component is not None:
@@ -100,12 +147,28 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 self._closed = True
             elif last_state.state == 'open':
                 self._closed = False
+        if self._tracker:
+            self._tracker.start(
+                last_state.attributes.get("current_position") if last_state else None
+            )
         self.async_write_ha_state()
         # Validate reachability right after startup (bridge may still be
         # coming up after a host/VM restart) instead of waiting one interval
         await self.coordinator.async_request_refresh()
 
-    async def _send(self, note: dict) -> bool:
+    async def async_will_remove_from_hass(self) -> None:
+        """Stop reading the position."""
+        if self._tracker:
+            await self._tracker.stop()
+        await super().async_will_remove_from_hass()
+
+    async def async_update(self) -> None:
+        """Handle homeassistant.update_entity."""
+        await super().async_update()
+        if self._tracker:
+            self._tracker.refresh()
+
+    async def _send(self, note: dict, moving: str | None = None) -> bool:
         """Send a command and update availability accordingly."""
         result = await self._device.async_transfer(note, self.entity_id)
         available = result != TransferResult.NETWORK_ERROR
@@ -114,7 +177,12 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if not available:
             # Confirm reachability right away instead of waiting for the next probe
             await self.coordinator.async_request_refresh()
-        return result in (TransferResult.SUCCESS, TransferResult.SENT)
+        sent = result in (TransferResult.SUCCESS, TransferResult.SENT)
+        if self._tracker:
+            # Even after an error, the command may have been sent
+            self._tracker.command_sent(moving if sent else None)
+            self.async_write_ha_state()
+        return sent
 
     def _up_note(self) -> dict:
         """Return UP note, inverted if needed."""
@@ -127,14 +195,14 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         return {"method": 1, "type": 0, "value": value}
 
     async def async_open_cover(self, **kwargs: Any) -> None:
-        if await self._send(self._up_note()):
+        if await self._send(self._up_note(), "opening"):
             self._closed = False
             if self._device.is_cover_with_position:
                 self._attr_current_cover_position = 100
             self.async_write_ha_state()
 
     async def async_close_cover(self, **kwargs: Any) -> None:
-        if await self._send(self._down_note()):
+        if await self._send(self._down_note(), "closing"):
             self._closed = True
             if self._device.is_cover_with_position:
                 self._attr_current_cover_position = 0

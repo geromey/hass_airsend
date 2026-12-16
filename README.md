@@ -105,6 +105,52 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 | `bind` | Channel ID to bind for incoming RF messages |
 | `refresh` | Poll interval in seconds (default: 300). Covers also use it to re-check reachability, and retry every 30 s while the bridge looks down so entities recover on their own |
 | `invert` | Give possibility to reverse command UP/DOWN as DOWN/UP |
+| `position` | Read the real position of a two-way io-homecontrol cover, see below |
+
+## Real position of io-homecontrol covers
+
+AirSendWebService only sends one-way io-homecontrol commands, so Home Assistant
+has to assume where a cover is. If the motor has also been paired with a two-way
+controller address through the AirSend Duo, the integration can ask the motor
+for its real position:
+
+```yaml
+devices:
+  Bedroom shutter:
+    type: 4098
+    spurl: !secret spurl
+    channel:
+      id: 26848
+      source: 123456789
+    position:
+      controller: !secret io_controller # six hexadecimal digits, between quotes
+      motor: !secret io_motor           # six hexadecimal digits, between quotes
+      interval: 1800                    # seconds, optional
+```
+
+* Pairing is **not** part of this integration. The tested shutter gives its position
+  without asking for the two-way key, so do not store that key in Home Assistant.
+* Movements still use the one-way channel. The position cannot be set, only read:
+  Home Assistant shows it without a slider.
+* The position is read 30 s after a movement and 6 s after a STOP, until it is
+  stable, then at each `interval`. A movement started from another remote is only
+  seen at the next reading. `homeassistant.update_entity` reads it on demand.
+* Each reading wakes the motor up. Its effect on the battery of a solar shutter
+  has not been measured: avoid short intervals.
+* If a reading fails, the last position is kept and the attribute
+  `position_stale` is `true`. `position_updated` gives the time of the last
+  successful reading. The answer of the motor is not authenticated.
+* `spurl` must contain the IPv4 address of the box (directly or with `rhost`),
+  and Home Assistant must reach it on UDP port 33863 without address translation.
+* `invert` does not apply to the position reported by the motor.
+
+## One conversation at a time
+
+An AirSend box has a single radio. Local commands sent to the same box are
+queued instead of being sent in parallel, and UP, DOWN, ON, OFF and level commands
+are repeated up to twice if the box answers 500. STOP and TOGGLE are never
+repeated, because sending them twice can have another effect. A command
+interrupts a position reading in progress.
 
 ## Informations
 
