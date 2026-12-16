@@ -1,4 +1,5 @@
 """AirSend device."""
+import asyncio
 import contextlib
 import logging
 import json
@@ -6,6 +7,7 @@ import hashlib
 import re
 import aiohttp
 from . import DOMAIN
+from .box import get_box
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -25,6 +27,10 @@ from enum import Enum
 # Errors meaning "the remote end could not be reached". aiohttp raises
 # TimeoutError (not a ClientError) when ClientTimeout expires.
 NETWORK_ERRORS = (aiohttp.ClientError, TimeoutError)
+
+# Extra attempts when the box answers 500 to a command that can be repeated.
+TRANSFER_RETRIES = 2
+TRANSFER_RETRY_DELAY = 0.7
 
 
 def to_bool(value, default: bool = False) -> bool:
@@ -116,6 +122,9 @@ class Device:
         except KeyError:
             pass
         self._invert = to_bool(options.get("invert"), False)
+
+        # Two-way io-homecontrol addresses, to read the real position
+        self._position = options.get("position")
 
         # MAC and local IP — only for AirSend Box (type 0)
         # MAC derived from EUI-64 link-local IPv6 in spurl: sp://TOKEN@[fe80::xxxx]?gw=0&rhost=192.168.x.x
@@ -226,6 +235,21 @@ class Device:
         return self._rtype == 4099
 
     @property
+    def position_config(self) -> dict | None:
+        """Return the two-way io-homecontrol options of a cover, if any."""
+        return self._position if self.is_cover else None
+
+    @property
+    def spurl(self) -> str | None:
+        """Return the local locator."""
+        return self._spurl
+
+    @property
+    def channel(self) -> dict:
+        """Return the one-way radio channel."""
+        return self._channel
+
+    @property
     def is_switch(self) -> bool:
         return self._rtype == 4097
 
@@ -269,7 +293,7 @@ class Device:
             "User-Agent": "hass_airsend",
         }
         try:
-            async with self._client() as session:
+            async with get_box(self._spurl).command(), self._client() as session:
                 async with session.post(
                     self._serviceurl + "airsend/bind",
                     headers=headers,
@@ -306,10 +330,40 @@ class Device:
             _LOGGER.debug("Probe error '%s': %s", self._name, repr(err))
             return False
 
+    @staticmethod
+    def _can_repeat(note) -> bool:
+        """Return True if sending the command twice gives the same result.
+
+        A 500 does not prove that nothing was sent. A second STOP can send some
+        motors to their favourite position, and a second TOGGLE undoes the first.
+        """
+        return (
+            note.get("method") == 1
+            and (note.get("type") == 9 or note.get("value") in ("UP", "DOWN", "ON", "OFF"))
+        )
+
+    async def _post_transfer(self, payload: str, headers: dict) -> int:
+        """Post one transfer to the addon and return its status code."""
+        async with self._client() as session:
+            async with session.post(
+                self._serviceurl + "airsend/transfer",
+                headers=headers,
+                data=payload,
+                timeout=aiohttp.ClientTimeout(total=6),
+            ) as response:
+                if not self._wait:
+                    return response.status
+                try:
+                    jdata = await response.json(content_type=None)
+                    if jdata.get("type", 0x100) < 0x100:
+                        return response.status
+                except Exception:
+                    pass
+                return 500
+
     async def async_transfer(self, note, entity_id=None) -> "TransferResult":
         """Send a command (async)."""
         status_code = 404
-        ret = False
         is_command = isinstance(note, dict) and note.get("method") == 1
         wait ='false, "callback":"http://127.0.0.1/"'
         if self._wait:
@@ -339,26 +393,19 @@ class Device:
                 "content-type": "application/json",
                 "User-Agent": "hass_airsend",
             }
+            box = get_box(self._spurl)
             try:
-                async with self._client() as session:
-                    async with session.post(
-                        self._serviceurl + "airsend/transfer",
-                        headers=headers,
-                        data=payload,
-                        timeout=aiohttp.ClientTimeout(total=6),
-                    ) as response:
-                        if self._wait:
-                            ret = True
-                            status_code = 500
-                            try:
-                                jdata = await response.json(content_type=None)
-                                if jdata.get("type", 0x100) < 0x100:
-                                    status_code = response.status
-                            except Exception:
-                                pass
-                        else:
-                            ret = None
-                            status_code = response.status
+                async with box.command():
+                    attempts = 1 + (TRANSFER_RETRIES if self._can_repeat(note) else 0)
+                    for attempt in range(attempts):
+                        if attempt:
+                            await asyncio.sleep(TRANSFER_RETRY_DELAY)
+                            if box.command_waiting:
+                                break  # Never delay a newer command, such as STOP
+                            _LOGGER.debug("Transfer '%s': 500 from the box, retrying", self._name)
+                        status_code = await self._post_transfer(payload, headers)
+                        if status_code != 500:
+                            break
             except NETWORK_ERRORS as err:
                 _LOGGER.debug(
                     "Transfer local error '%s': %s", self._name, repr(err)
@@ -398,7 +445,6 @@ class Device:
                         timeout=aiohttp.ClientTimeout(total=10),
                     ) as response:
                         status_code = response.status
-                        ret = True
             except NETWORK_ERRORS as err:
                 _LOGGER.warning(
                     "Transfer cloud error '%s': %s — both local and cloud failed",
