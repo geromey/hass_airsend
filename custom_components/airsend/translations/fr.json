@@ -27,5 +27,12 @@
       "already_configured": "AirSend est déjà configuré.",
       "reconfigure_successful": "Reconfiguration réussie."
     }
+  },
+  "entity": {
+    "button": {
+      "intermediate_position": {
+        "name": "Position intermédiaire"
+      }
+    }
   }
 }

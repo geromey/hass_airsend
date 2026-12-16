@@ -1,4 +1,5 @@
 """Tests for the real position of a two-way cover in Home Assistant."""
+import hashlib
 from datetime import timedelta
 
 import pytest
@@ -197,6 +198,7 @@ async def test_unload_stops_reading(hass, addon, motor, clock) -> None:
         {"position": "yes"},
         {"spurl": "sp://0123456789abcdef@[fe80::1]"},
         {"channel": {"id": 26848}},
+        {"channel": {"id": 25455, "source": 123456789}},
     ],
 )
 async def test_invalid_options_keep_the_cover(hass, addon, motor, clock, caplog, change) -> None:
@@ -209,3 +211,11 @@ async def test_invalid_options_keep_the_cover(hass, addon, motor, clock, caplog,
     assert "position_stale" not in hass.states.get(ENTITY).attributes
     await _call(hass, "open_cover")
     assert addon["payloads"]
+
+
+async def test_addon_cannot_overwrite_the_position(hass, addon, motor, clock) -> None:
+    """The addon publishes an assumed state for the entity that sent a command."""
+    await _setup(hass)
+    await _call(hass, "open_cover")
+    uid = hashlib.sha256(ENTITY.encode()).hexdigest()[:12]
+    assert addon["payloads"][-1]["thingnotes"]["uid"] != f"0x{uid}"

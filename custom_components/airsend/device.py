@@ -28,6 +28,10 @@ from enum import Enum
 # TimeoutError (not a ClientError) when ClientTimeout expires.
 NETWORK_ERRORS = (aiohttp.ClientError, TimeoutError)
 
+# Radio protocols, as numbered by AirSendWebService
+CHANNEL_PROFALUX = 25455
+CHANNEL_IO = 26848  # io-homecontrol: VELUX, Somfy and others
+
 # Extra attempts when the box answers 500 to a command that can be repeated.
 TRANSFER_RETRIES = 2
 TRANSFER_RETRY_DELAY = 0.7
@@ -250,6 +254,16 @@ class Device:
         return self._channel
 
     @property
+    def has_intermediate_position(self) -> bool:
+        """Return True if the motor stores an intermediate position."""
+        return self.is_cover and self._channel.get("id") == CHANNEL_PROFALUX
+
+    @property
+    def signal_intermediate(self) -> str:
+        """Return the signal telling the cover that the position was requested."""
+        return f"{DOMAIN}_{self.unique_channel_name}_intermediate"
+
+    @property
     def is_switch(self) -> bool:
         return self._rtype == 4097
 
@@ -365,6 +379,9 @@ class Device:
         """Send a command (async)."""
         status_code = 404
         is_command = isinstance(note, dict) and note.get("method") == 1
+        # The cloud API would turn this command into a TOGGLE as well
+        if is_command and note.get("value") == "USERPOSITION":
+            is_command = False
         wait ='false, "callback":"http://127.0.0.1/"'
         if self._wait:
             wait = 'true'

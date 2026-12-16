@@ -144,6 +144,13 @@ devices:
   and Home Assistant must reach it on UDP port 33863 without address translation.
 * `invert` does not apply to the position reported by the motor.
 
+## Intermediate position of Profalux covers
+
+Every Profalux cover (channel `id: 25455`) automatically gets an **Intermediate
+position** button, without any option. It sends the cover to the position stored
+in its motor. It uses the same radio channel as the cover, always through the
+local connection.
+
 ## One conversation at a time
 
 An AirSend box has a single radio. Local commands sent to the same box are

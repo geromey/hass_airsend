@@ -8,7 +8,7 @@ from homeassistant.util import dt as dt_util
 
 from . import DOMAIN, io2w
 from .box import get_box
-from .device import Device
+from .device import CHANNEL_IO, Device
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -49,6 +49,8 @@ class PositionTracker:
             self._interval = max(MIN_INTERVAL, int(config.get("interval", DEFAULT_INTERVAL)))
         except (KeyError, TypeError, ValueError) as err:
             raise io2w.Io2wError("position needs a channel with id and source") from err
+        if self._channel[0] != CHANNEL_IO:
+            raise io2w.Io2wError("position is only available on io-homecontrol channels")
         self._hass = hass
         self._name = device.name
         self._box = get_box(device.spurl)

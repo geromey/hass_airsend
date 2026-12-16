@@ -10,6 +10,7 @@ from .position import PositionTracker
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -47,12 +48,21 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         self._closed = None
         if coordinator.device.is_cover_with_position:
             self._attr_current_cover_position = 50
+        self._intermediate = False
         self._tracker: PositionTracker | None = None
         if self._device.position_config is not None:
             try:
                 self._tracker = PositionTracker(hass, self._device, self._position_updated)
             except Io2wError as err:
                 _LOGGER.error("Position of '%s' not read: %s", self._device.name, err)
+
+    @callback
+    def _intermediate_sent(self) -> None:
+        """Show the cover as open: is_closed otherwise reads the previous state."""
+        self._closed = False
+        self._intermediate = True
+        self.async_write_ha_state()
+        self._intermediate = False
 
     @callback
     def _position_updated(self) -> None:
@@ -123,6 +133,8 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if self._tracker:
             position = self._tracker.position
             return None if position is None else position == 0
+        if self._intermediate:
+            return False
         if self._device.is_async and self._hass:
             component = self._hass.states.get(self.entity_id)
             if component is not None:
@@ -147,6 +159,12 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 self._closed = True
             elif last_state.state == 'open':
                 self._closed = False
+        if self._device.has_intermediate_position:
+            self.async_on_remove(
+                async_dispatcher_connect(
+                    self.hass, self._device.signal_intermediate, self._intermediate_sent
+                )
+            )
         if self._tracker:
             self._tracker.start(
                 last_state.attributes.get("current_position") if last_state else None
@@ -170,7 +188,10 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
 
     async def _send(self, note: dict, moving: str | None = None) -> bool:
         """Send a command and update availability accordingly."""
-        result = await self._device.async_transfer(note, self.entity_id)
+        # The addon overwrites the state of the entity that sent the command with
+        # an assumed one. Hide the entity when its real position is known.
+        sender = f"{self.entity_id}_position" if self._tracker else self.entity_id
+        result = await self._device.async_transfer(note, sender)
         available = result != TransferResult.NETWORK_ERROR
         if available != self.coordinator.data.get("available", True):
             self.coordinator.async_set_available(available)

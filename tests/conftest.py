@@ -68,7 +68,7 @@ EXPECTED_UNIQUE_IDS = {
     "sensor": {"airsend_1_temp", "airsend_1_ill", "airsend_6000_4_sensor"},
     "cover": {"airsend_12345_cover", "airsend_12346_cover"},
     "switch": {"airsend_22222_switch"},
-    "button": {"airsend_33333_button"},
+    "button": {"airsend_33333_button", "airsend_12345_intermediate"},
     "light": {"airsend_44444_light"},
 }
 

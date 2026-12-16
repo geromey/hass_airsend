@@ -6,7 +6,9 @@ from .device import Device, TransferResult
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.const import CONF_INTERNAL_URL
@@ -27,6 +29,8 @@ async def async_setup_entry(
         device = Device(name, options, internal_url, session)
         if device.is_button:
             entities.append(AirSendButton(hass, device))
+        if device.has_intermediate_position:
+            entities.append(AirSendIntermediateButton(device))
     async_add_entities(entities)
 
 
@@ -73,3 +77,26 @@ class AirSendButton(ButtonEntity):
         if self._available != available:
             self._available = available
             self.async_write_ha_state()
+
+
+class AirSendIntermediateButton(ButtonEntity):
+    """Send a Profalux cover to the intermediate position stored in its motor."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "intermediate_position"
+    _attr_icon = "mdi:window-shutter-settings"
+    _attr_should_poll = False
+
+    def __init__(self, device: Device) -> None:
+        self._device = device
+        self._attr_unique_id = f"{DOMAIN}_{device.unique_channel_name}_intermediate"
+        self._attr_device_info = device.device_info
+
+    async def async_press(self) -> None:
+        """Send the command and tell the cover that it is no longer closed."""
+        note = {"method": 1, "type": 0, "value": "USERPOSITION"}
+        # The addon would overwrite the state of a button it recognizes
+        result = await self._device.async_transfer(note, f"{self.entity_id}_press")
+        if result not in (TransferResult.SUCCESS, TransferResult.SENT):
+            raise HomeAssistantError(f"AirSend command not sent: {result.value}")
+        async_dispatcher_send(self.hass, self._device.signal_intermediate)
