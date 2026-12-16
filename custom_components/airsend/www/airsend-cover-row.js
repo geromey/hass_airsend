@@ -108,6 +108,7 @@ function updateIntermediate(dialog) {
   const cover = bar?.stateObj?.entity_id;
   const hass = dialog.hass;
   const target = stop && bar.mode === "position" && findIntermediate(hass, cover);
+  updatePresetSlider(dialog, bar, cover, target);
   let button = root?.querySelector("[data-airsend-intermediate]");
   if (!target) {
     button?.remove();
@@ -138,6 +139,114 @@ function updateIntermediate(dialog) {
   }
   button.label = hass.entities[target].name || "Intermediate position";
   button.disabled = !available(hass, cover) || !available(hass, target);
+}
+
+const PRESETS = { close: 0, favorite: 50, open: 100 };
+const LABELS = { close: "Close", favorite: "Favorite", open: "Open", stop: "Stop" };
+
+function nearestPreset(value) {
+  if (!Number.isFinite(value) || value < 0 || value > 100) return undefined;
+  if (value < 25) return "close";
+  if (value > 75) return "open";
+  return "favorite";
+}
+
+// Only the drawing gets a percentage. Keep the actual entity and its services
+// unchanged so other cards and automations never see a made-up measurement.
+function updatePresetSlider(dialog, bar, cover, target) {
+  const root = bar?.getRootNode();
+  const native = root?.querySelector(".main-control > ha-state-control-cover:not([data-airsend-preset])");
+  if (!native) return;
+  const originalHeader = root.querySelector("ha-more-info-state-header:not([data-airsend-header])");
+  let header = root.querySelector("[data-airsend-header]");
+  const state = dialog.hass.states[cover];
+  let slider = root.querySelector("[data-airsend-preset]");
+  const enabled = target && originalHeader && native.mode === "position" &&
+    native.stateObj?.entity_id === cover && available(dialog.hass, cover) &&
+    available(dialog.hass, target) && customElements.get("ha-state-control-cover");
+  if (slider && (!enabled || slider.dataset.airsendPreset !== cover)) {
+    slider.remove();
+    header?.remove();
+    originalHeader?.style.removeProperty("display");
+    native.style.removeProperty("display");
+    slider = undefined;
+  }
+  if (!enabled) return;
+  if (!slider) {
+    // Keep Lit in control of the original header when switching to another cover.
+    header = document.createElement("ha-more-info-state-header");
+    header.dataset.airsendHeader = cover;
+    originalHeader.before(header);
+    originalHeader.style.display = "none";
+    slider = document.createElement("ha-state-control-cover");
+    slider.dataset.airsendPreset = cover;
+    slider.mode = "position";
+    let preview;
+    function showCommand() {
+      if (!slider.isConnected) return;
+      const command = slider.stateObj.attributes.last_command;
+      header.stateOverride = LABELS[preview] || LABELS[command] ||
+        dialog.hass.formatEntityState(header.stateObj);
+      header.changedTextOverride = preview ? "Release to select" :
+        command === "stop" ? "Position unknown" :
+        command ? "Last command" : undefined;
+      const handle = slider.shadowRoot?.querySelector('[role="slider"]');
+      if (handle) handle.setAttribute("aria-valuetext", header.stateOverride);
+    }
+    slider.addController({ hostUpdated: showCommand });
+    slider.addEventListener("cover-drag-changed", (event) => {
+      event.stopPropagation();
+      if (!slider.isConnected) return;
+      preview = nearestPreset(event.detail.drag?.value);
+      showCommand();
+    });
+    function select(command) {
+      const current = dialog.hass;
+      if (!command || !slider.isConnected || coverButtons(dialog) !== bar ||
+          bar.stateObj?.entity_id !== cover || bar.mode !== "position" ||
+          findIntermediate(current, cover) !== target ||
+          !available(current, cover) || !available(current, target)) return;
+      if (command === "favorite") {
+        current.callService("button", "press", { entity_id: target });
+      } else {
+        current.callService("cover", command + "_cover", { entity_id: cover });
+      }
+    }
+    slider.addEventListener("cover-command", (event) => {
+      event.stopPropagation();
+      const { action, mode, value } = event.detail;
+      if (action === "set" && mode === "position") select(nearestPreset(value));
+    });
+    // Move by one preset per keypress instead of one percentage point.
+    slider.addEventListener("keydown", (event) => {
+      const value = slider.stateObj.attributes.current_position ?? 0;
+      const keys = {
+        ArrowUp: value + 50, ArrowRight: value + 50, PageUp: value + 50,
+        ArrowDown: value - 50, ArrowLeft: value - 50, PageDown: value - 50,
+        Home: 0, End: 100,
+      };
+      if (!Object.hasOwn(keys, event.key)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (!event.repeat) select(nearestPreset(keys[event.key]));
+    }, true);
+    native.before(slider);
+    native.style.display = "none";
+  }
+  header.stateObj = state;
+  const attrs = state.attributes;
+  // STOP gives no information about where the motor stopped.
+  const unknown = attrs.last_command === "stop" || state.state === "unknown";
+  const value = PRESETS[attrs.last_command] ?? (state.state === "closed" ? 0 : 100);
+  slider.stateObj = {
+    ...state,
+    state: unknown ? "unknown" : state.state,
+    attributes: {
+      ...attrs,
+      current_position: unknown ? undefined : value,
+      supported_features: attrs.supported_features | 4, // SET_POSITION for dragging
+    },
+  };
 }
 
 function available(hass, entity) {

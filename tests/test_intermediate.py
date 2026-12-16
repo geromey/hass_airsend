@@ -59,3 +59,59 @@ async def test_failure_is_reported_and_never_sent_to_the_cloud(hass, addon) -> N
     with pytest.raises(HomeAssistantError):
         await _press(hass, button)
     assert not [c for c in addon["cloud_calls"] if "/command/" in c]
+
+
+@pytest.mark.parametrize("invert", [False, True])
+async def test_last_command_tracks_presets_without_reporting_a_percentage(hass, addon, invert):
+    """The dashboard must distinguish opening, stopping and recalling the preset."""
+    registry = await _setup(hass, {"Profalux": _cover(25455, invert=invert)})
+    button = registry.async_get_entity_id("button", DOMAIN, "airsend_25455_intermediate")
+    entity = "cover.profalux"
+    for command, expected_state, radio_command in [
+        ("open", "open", "DOWN" if invert else "UP"),
+        ("favorite", "open", "USERPOSITION"),
+        ("stop", "open", "STOP"),
+        ("favorite", "open", "USERPOSITION"),
+        ("close", "closed", "UP" if invert else "DOWN"),
+    ]:
+        if command == "favorite":
+            await _press(hass, button)
+        else:
+            await hass.services.async_call(
+                "cover", f"{command}_cover", {"entity_id": entity}, blocking=True
+            )
+        await hass.async_block_till_done()
+        state = hass.states.get(entity)
+        assert state.state == expected_state
+        assert state.attributes["last_command"] == command
+        assert "current_position" not in state.attributes
+        assert addon["payloads"][-1]["thingnotes"]["notes"][0]["value"] == radio_command
+    assert len(addon["payloads"]) == 5
+
+
+async def test_failed_favorite_does_not_replace_previous_command(hass, addon):
+    registry = await _setup(hass, {"Profalux": _cover(25455)})
+    button = registry.async_get_entity_id("button", DOMAIN, "airsend_25455_intermediate")
+    await hass.services.async_call(
+        "cover", "close_cover", {"entity_id": "cover.profalux"}, blocking=True
+    )
+    addon["down"] = True
+    with pytest.raises(HomeAssistantError):
+        await _press(hass, button)
+    assert hass.states.get("cover.profalux").attributes["last_command"] == "close"
+
+
+async def test_last_command_restored_on_reload(hass, addon):
+    entry = make_entry({"Profalux": _cover(25455)})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    button = er.async_get(hass).async_get_entity_id(
+        "button", DOMAIN, "airsend_25455_intermediate"
+    )
+    await _press(hass, button)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("cover.profalux").attributes["last_command"] == "favorite"
+    assert len(addon["payloads"]) == 1

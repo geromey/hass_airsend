@@ -47,7 +47,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         self._closed = None
         if coordinator.device.is_cover_with_position:
             self._attr_current_cover_position = 50
-        self._intermediate = False
+        self._last_command: str | None = None
         self._tracker: PositionTracker | None = None
         if self._device.position_config is not None:
             try:
@@ -57,11 +57,10 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
 
     @callback
     def _intermediate_sent(self) -> None:
-        """Show the cover as open: is_closed otherwise reads the previous state."""
+        """Record the requested preset without inventing a measured percentage."""
         self._closed = False
-        self._intermediate = True
+        self._last_command = "favorite"
         self.async_write_ha_state()
-        self._intermediate = False
 
     @callback
     def _position_updated(self) -> None:
@@ -86,6 +85,8 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     @property
     def extra_state_attributes(self):
         attrs = self._device.extra_state_attributes or {}
+        if self._device.has_intermediate_position and self._last_command:
+            attrs = {**attrs, "last_command": self._last_command}
         if self._device.is_inverted:
             attrs = {**attrs, "inverted": True}
         if self._tracker:
@@ -131,8 +132,8 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if self._tracker:
             position = self._tracker.position
             return None if position is None else position == 0
-        if self._intermediate:
-            return False
+        if self._device.has_intermediate_position:
+            return self._closed
         if self._device.is_async and self._hass:
             component = self._hass.states.get(self.entity_id)
             if component is not None:
@@ -158,6 +159,10 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             elif last_state.state == 'open':
                 self._closed = False
         if self._device.has_intermediate_position:
+            if last_state and last_state.state in ("open", "closed"):
+                command = last_state.attributes.get("last_command")
+                if command in ("open", "close", "favorite", "stop"):
+                    self._last_command = command
             self.async_on_remove(
                 async_dispatcher_connect(
                     self.hass, self._device.signal_intermediate, self._intermediate_sent
@@ -187,8 +192,9 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     async def _send(self, note: dict, moving: str | None = None) -> bool:
         """Send a command and update availability accordingly."""
         # The addon overwrites the state of the entity that sent the command with
-        # an assumed one. Hide the entity when its real position is known.
-        sender = f"{self.entity_id}_position" if self._tracker else self.entity_id
+        # an assumed one. Preserve motor readings and Profalux preset commands.
+        managed = self._tracker or self._device.has_intermediate_position
+        sender = f"{self.entity_id}_position" if managed else self.entity_id
         result = await self._device.async_transfer(note, sender)
         available = result != TransferResult.NETWORK_ERROR
         if available != self.coordinator.data.get("available", True):
@@ -215,6 +221,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
 
     async def async_open_cover(self, **kwargs: Any) -> None:
         if await self._send(self._up_note(), "opening"):
+            self._last_command = "open"
             self._closed = False
             if self._device.is_cover_with_position:
                 self._attr_current_cover_position = 100
@@ -222,6 +229,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
 
     async def async_close_cover(self, **kwargs: Any) -> None:
         if await self._send(self._down_note(), "closing"):
+            self._last_command = "close"
             self._closed = True
             if self._device.is_cover_with_position:
                 self._attr_current_cover_position = 0
@@ -230,6 +238,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     async def async_stop_cover(self, **kwargs: Any) -> None:
         note = {"method": 1, "type": 0, "value": "STOP"}
         if await self._send(note):
+            self._last_command = "stop"
             self._closed = False
             if self._device.is_cover_with_position:
                 self._attr_current_cover_position = 50
@@ -250,5 +259,6 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             return
         if await self._send(note):
             self._attr_current_cover_position = position
+            self._last_command = None
             self._closed = position == 0
             self.async_write_ha_state()
