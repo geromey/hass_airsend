@@ -1,0 +1,2 @@
+# Use the version that matches Home Assistant, on Python 3.14.
+pytest-homeassistant==2026.12.2
