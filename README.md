@@ -188,6 +188,15 @@ position** button, without any option. It sends the cover to the position stored
 in its motor. It uses the same radio channel as the cover, always through the
 local connection.
 
+Open the cover details and press **Favorite** between **Stop** and **Close**
+to recall the stored position. The button uses the same device as the cover.
+It does not set a percentage or change the stored position. These motors do
+not report their position.
+
+The extra control uses the Home Assistant 2026.12 cover dialog layout.
+If a frontend update changes the layout, the separate **Intermediate
+position** button remains available.
+
 ### Optional: show it on the same line as the cover
 
 Home Assistant shows the button on its own line. The integration also provides a
