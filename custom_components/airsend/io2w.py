@@ -192,11 +192,11 @@ def _profile(word: bytes, read: int = READ, sent: int = SENT) -> bytes:
     return bytes(profile)
 
 
-def _on_event(read: int = READ) -> bytes:
+def _on_event(read: int = READ, sent: int = SENT) -> bytes:
     """Read the data, go idle, empty the buffer, prepare the next length."""
     return (
         bytes([0x11, read + 1, 0xFF]) + bytes(read)
-        + bytes([2, 0x36, 0x3A, 2, 0x06, SENT])
+        + bytes([2, 0x36, 0x3A, 2, 0x06, sent])
     )
 
 
@@ -225,6 +225,8 @@ class _Session:
         self._key = key
         self._port = sock.getsockname()[1]
         self.events: list[bytes] = []
+        # Host time, kind and operation of each packet, to tell where time goes.
+        self.trace: list[tuple[float, str, int]] = []
         self._id = self._sequence = 0
         self._clock = int(time.time())
         self._origin = time.monotonic()
@@ -259,6 +261,7 @@ class _Session:
             self._socket.send(raw + hmac.digest(self._key, raw, hashlib.sha1))
         except OSError as err:
             raise Io2wError(f"network error {type(err).__name__}") from err
+        self.trace.append((time.monotonic(), "sent", operation))
 
     def _authenticate(self, raw: bytes) -> tuple[int, int, int, int, bytes]:
         if len(raw) < 28 or not raw[6] & 0x20:
@@ -278,8 +281,12 @@ class _Session:
         deadline = time.monotonic() + timeout
         while (left := deadline - time.monotonic()) > 0:
             self._socket.settimeout(left)
-            session, sequence, flags, op, payload = self._authenticate(self._recv())
-            if session & 0x80 and op == 0x123:
+            raw = self._recv()
+            arrival = time.monotonic()
+            session, sequence, flags, op, payload = self._authenticate(raw)
+            event = bool(session & 0x80)
+            self.trace.append((arrival, "event" if event else "answer", op))
+            if event and op == 0x123:
                 self.events.append(payload)
                 if until_event:
                     return None
@@ -491,12 +498,12 @@ def converse(address, key: bytes, channel: tuple[int, int], job, stop=None,
     return result
 
 
-def _install(session: _Session, profile: bytes, read: int) -> None:
+def _install(session: _Session, profile: bytes, read: int, program: bytes | None = None) -> None:
     def install() -> str | None:
         session.idle()
         time.sleep(0.15)
         session.exchange(0x125, profile, len(profile) - 1)
-        session.exchange(0x123, _on_event(read), 0)
+        session.exchange(0x123, program or _on_event(read), 0)
         check = session.spi((0xC0, 25), (0xF5, 1), (0xFE, 8))
         return _difference(profile, check[:25], check[25:26], check[26])
 

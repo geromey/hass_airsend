@@ -8,6 +8,7 @@ import hmac
 import socket
 import struct
 import threading
+import time
 
 from custom_components.airsend import io2w, pairing
 
@@ -44,6 +45,15 @@ class FakeMotor:
         self._challenge = b""
         self._hub = b""
         self._previous = b""
+        # Two-way movements. ``window`` is the time left to answer a challenge,
+        # counted from its end, and ``air`` the time it takes to send an answer.
+        self.closed = self.target = 0x3100
+        self.positions: list[int] = []  # closures given by the next readings
+        self.window = float("inf")
+        self.air = 0.0
+        self.waits: list[float] = []  # time taken by each proof
+        self._asked = 0.0
+        self.hears: list[bool] = []  # whether a moving motor hears the next requests
 
     def _answer(self, command: int, data: bytes = b"") -> list[bytes]:
         head = bytes([0x80 | 8 + len(data), 0]) + self._hub + self.source
@@ -65,6 +75,8 @@ class FakeMotor:
             return self._answer(0x2B) if good else []
         if body[2:5] != self.source or self.behaviour == "silent":
             return []
+        if self.hears and not self.hears.pop(0):
+            return []
         if command in (0x2C, 0x31) and self._missed < self.deaf:
             self._missed += 1
             return []
@@ -81,14 +93,38 @@ class FakeMotor:
             if self.behaviour == "proof":
                 return self._ask(body, bytes([9, 8, 7, 6, 5, 4]))
             return [] if self.behaviour == "lost" else self._answer(0x33)
+        if command == 0x00:
+            if self.behaviour == "refuse":
+                return self._answer(0xFE, b"\x88")
+            self._asked = time.monotonic()
+            return self._ask(body, bytes([3, 1, 4, 1, 5, 9]))
+        if command == 0x3D and self._previous[8] == 0x00:
+            return self._move(body)
         if command == 0x3D:
             good = pairing.proof(self._hub, self.source, self.key, self._previous, self._challenge)
             assert body == good
             return self._answer(0x33)
         if command == 0x03:
-            reply = status(0x3100, source=self.source)
+            closed = self.positions.pop(0) if self.positions else self.closed
+            reply = status(closed, self.target, source=self.source)
             return [reply[:2] + self._hub + reply[5:]]
         raise AssertionError(hex(command))
+
+    def _move(self, body: bytes) -> list[bytes]:
+        """Execute the order if its proof is right and early enough."""
+        self.waits.append(time.monotonic() - self._asked - self.air)
+        good = pairing.proof(self._hub, self.source, self.key, self._previous, self._challenge)
+        if body != good or self.waits[-1] > self.window:
+            return []
+        old = self.target
+        if self.behaviour != "stuck":
+            self.target = int.from_bytes(self._previous[11:13], "big")
+            if self.target != 0xD200:  # stop where it is
+                self.closed = self.target
+        if self.behaviour == "unheard":
+            return []
+        # A real SSL shutter gives its former target here, never its position.
+        return self._answer(0x04, b"\x2c\0" + old.to_bytes(2, "big") + bytes(2))
 
 
 class FakeDuo:
@@ -112,6 +148,18 @@ class FakeDuo:
         self.only_woken: bool | None = None  # hears only long or short preambles
         self._noise = 0
         self.motors: list[FakeMotor] = []  # motors waiting for a controller
+        # Seconds needed to check or write one signature, and to send each answer.
+        self.signature = 0.0
+        self.air = 0.0
+        self.event_first = False  # send the answer of the motor before that of the box
+        self.late = 0.0  # extra delay of the acknowledgement of a movement
+        # Receive noise at the configured rate when no synchronization is set.
+        self.noise_clock = False
+        self.transmissions = 0
+        self.stray = False  # run the reception program when the profile is written
+        self._listening = 0.0
+        self._written = False
+        self._program = b""
         self._read = 44
         self._loaded = b""
         self._transmitting = False
@@ -138,8 +186,16 @@ class FakeDuo:
 
     def _run(self) -> None:
         try:
+            client = None
             while True:
-                raw, client = self._socket.recvfrom(2048)
+                if client and (self._noise_due() or self._written):
+                    self._written = False
+                    self._socket.sendto(self._signed(SESSION | 0x80, 1, 0x123, self._execute()), client)
+                try:
+                    self._socket.settimeout(0.001 if self.noise_clock else None)
+                    raw, client = self._socket.recvfrom(2048)
+                except TimeoutError:
+                    continue
                 if raw == b"quit":
                     return
                 if not self.silent:
@@ -147,7 +203,29 @@ class FakeDuo:
         except BaseException as err:  # reported by __exit__
             self.error = err
 
+    def _noise_bytes(self) -> int:
+        """Return the bytes received since the radio listens, 64 at most."""
+        if not self.noise_clock or self.state != io2w.RX or self.regs[18]:
+            return 0
+        rate = (256 + self.regs[17]) * 2 ** (self.regs[16] & 15) / 2**28 * 26_000_000
+        return min(64, int((time.monotonic() - self._listening) * rate / 8))
+
+    def _noise_due(self) -> bool:
+        threshold = 4 * (self.regs[3] & 15) + 4
+        return self.regs[2] == 0x40 and self._noise_bytes() >= threshold
+
+    def _execute(self) -> bytes:
+        """Run the reception program and return the event."""
+        rest, event = self._program[1:], b""
+        while rest:
+            size = rest[0]
+            reply, _ = self._spi(b"\x01" + bytes([size, 0]) + rest[1:1 + size])
+            event += reply[:1] + reply[2:]
+            rest = rest[1 + size:]
+        return event
+
     def _signed(self, session: int, sequence: int, operation: int, payload: bytes) -> bytes:
+        time.sleep(self.signature)
         raw = struct.pack("<IBB", 1_000_030, session, sequence)
         raw += struct.pack(">H", operation | 0x2000) + payload
         return raw + hmac.digest(KEY, raw, hashlib.sha1)
@@ -156,6 +234,7 @@ class FakeDuo:
         assert hmac.digest(KEY, raw[:-20], hashlib.sha1) == raw[-20:]
         assert raw[6] & 0xE0 == 0x60
         assert int.from_bytes(raw[-22:-20], "big") == client[1]
+        time.sleep(self.signature)
         operation = int.from_bytes(raw[6:8], "big") & 0x1FFF
         payload = raw[8:-22]
         self.requests.append((raw[4], raw[5], operation, payload))
@@ -180,23 +259,36 @@ class FakeDuo:
             # Writing to the memory (0x106) or anything else is forbidden.
             assert operation in (0x1FFF, 0x122, 0x123), hex(operation)
             if operation == 0x123:
+                self._program = payload
                 self._read = payload[1] - 1 if payload[2] == 0xFF else payload[4] - 1
                 self._restarts = payload[-1] == 0x34
                 if self.glitches:
                     self.glitches -= 1
                     self.state = io2w.RX
-        self._socket.sendto(self._signed(SESSION, raw[5], operation, reply), client)
+        started = time.monotonic()
+
+        def send_reply() -> None:
+            self._socket.sendto(self._signed(SESSION, raw[5], operation, reply), client)
+
+        if not (answer and self.event_first):
+            send_reply()
         for body in answer or ():
+            late = self.late if self.sent[-1][8] == 0x3D else 0
+            time.sleep(max(0.0, started + self.air + late - time.monotonic()))
             if body[8] == 0x29:
                 event = bytes([2, 0, 32, 33, 0]) + io2w.encode(body, 32)
                 event += bytes([2, 0, 1, 7, 0]) + bytes(self.regs[13:16]) + b"\xba\x83\x05"
                 event += bytes([3, 0, 0xFF, 0xB3, 2, 0, 180, 3, 0, 0, 0])
             else:
                 self.state = io2w.IDLE
-                self.regs[6] = io2w.SENT
+                if self.regs[6] < self._read:
+                    continue  # The radio stopped before the box had to read.
+                self.regs[6] = self._program[-1]
                 event = bytes([self._read + 1, 0]) + io2w.encode(body, self._read)
                 event += bytes([2, 0, 0, 2, 0, 0])
             self._socket.sendto(self._signed(SESSION | 0x80, 1, 0x123, event), client)
+        if answer and self.event_first:
+            send_reply()
 
     def _signal(self) -> None:
         """Run the reception program, like the real box on a change of signal.
@@ -231,10 +323,17 @@ class FakeDuo:
         while rest:
             size = int.from_bytes(rest[:2], "little")
             command, data, rest = rest[2], rest[3:2 + size], rest[2 + size:]
+            if 0x30 <= command <= 0x3D:  # a strobe, like the bytes that follow it
+                self.transmissions += bytes([command, *data]).count(0x35)
             out = bytes(len(data))
             if command == 0x36:
-                self.state = io2w.RX if data else io2w.IDLE
+                self.state = io2w.IDLE
+                if b"\x34" in data:
+                    self.state = io2w.RX
+                    self._listening = time.monotonic()
             elif command == 0x34:
+                if self.state != io2w.RX:  # otherwise it keeps receiving
+                    self._listening = time.monotonic()
                 self.state = io2w.RX
             elif command == 0x35 and not data:
                 self.state = 0x13
@@ -251,6 +350,7 @@ class FakeDuo:
             elif command == 0x40:
                 changed = self.regs[2] != data[2]
                 self.regs[:] = data[:25]
+                self._written = self.stray
                 if changed:
                     self._signal()
             elif command == 0x3A:
@@ -258,11 +358,13 @@ class FakeDuo:
                 if noise:
                     self._signal()
             elif command == 0xFB:
-                out = bytes([self._noise])
-            elif command == 0x06:
-                self.regs[6] = data[0]
+                out = bytes([self._noise or self._noise_bytes()])
+            elif command in (0x02, 0x06, 0x10):
+                self.regs[command] = data[0]
+            elif command == 0xFF:
+                pass  # noise
             elif command == 0x7F:
-                if self.state == io2w.IDLE:
+                if self.state == io2w.IDLE or self.noise_clock and self.state == io2w.RX:
                     self._loaded = data
                 else:
                     assert self.state == 0x13
@@ -272,6 +374,8 @@ class FakeDuo:
                     self.state = io2w.RX
             elif command == 0xC0:
                 out = bytes(self.regs)
+            elif command in (0x82, 0x90):
+                out = bytes([self.regs[command & 0x3F]])
             elif command == 0xCD:
                 out = bytes(self.regs[13:16])
             elif command == 0xC4:
@@ -288,5 +392,7 @@ class FakeDuo:
                 out = bytes([len(self._loaded)])
             else:
                 assert command in (0x3B, 0x3D, 0xCA, 0xF4), hex(command)
+                if command == 0x3B:
+                    self._loaded = b""
             reply += bytes([size, 0, 0]) + out
         return reply, answer
