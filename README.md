@@ -1,9 +1,58 @@
-[![airsend](https://img.shields.io/github/release/devmel/hass_airsend/all.svg?style=plastic&label=Current%20release)](https://github.com/devmel/hass_airsend) [![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=plastic)](https://github.com/hacs/integration) [![downloads](https://img.shields.io/github/downloads/devmel/hass_airsend/total?style=plastic&label=Total%20downloads)](https://github.com/devmel/hass_airsend)
+# AirSend, with two-way io-homecontrol and the Profalux favorite position
 
-# AirSend
+> **This is an unofficial fork** of the [DevMel integration](https://github.com/devmel/hass_airsend)
+> for Home Assistant. It is not supported by DevMel, Somfy, VELUX or Profalux. It
+> keeps every feature of the official version, and adds the two below.
+
+## What this fork adds
+
+| | Official integration | This fork |
+| --- | --- | --- |
+| **Somfy IO / VELUX covers** (io-homecontrol) | Sends commands and assumes the position | Reads the **real position** from the motor, with a 0-100% slider |
+| **VELUX roof windows** | Same | Also a **Rain** sensor, a **Ventilation** button, and confirmed orders |
+| **Profalux covers** | Up, stop, down | Also the **intermediate position** stored in the motor, as a button and a three-position slider |
+
+### [Two-way io-homecontrol: how it works](docs/two-way-io.md)
+
+The motor is paired once more, with Home Assistant this time, by an assistant. It
+then answers questions and confirms orders. The official addon is still needed,
+and existing one-way remotes kept working on the motors tested. Needs an
+**AirSend Duo**.
+
+**Tested on two VELUX solar shutters and one VELUX roof window. No Somfy motor has
+been tested**, although the protocol is the same. Orders sent to the window from
+Home Assistant have only been tested with a simulated box and motor.
+
+### [Profalux intermediate position: how it works](docs/profalux.md)
+
+Nothing to pair and nothing to configure. The official addon sends the command, and
+the motor still does not report its position.
+
+### What it does to your devices
+
+A custom integration runs with all the rights of Home Assistant, so here is what
+this one does beyond the official version:
+
+* **It talks directly to the AirSend Duo** over your local network, without the
+  addon, for everything that is two-way. It changes the radio settings of the box
+  for a few seconds, then restores them. It does not change its firmware and never
+  writes to its memory.
+* **It adds a controller to a motor**, only if you start the pairing assistant and
+  confirm what moved. It never removes a controller and never resets a motor.
+* **It stores a secret key** in the Home Assistant configuration, unencrypted.
+* **It loads a script in your dashboards**, which changes the dialog of Profalux
+  covers and two-way roof windows.
+* **It adds no Internet connection.** As in the official version, a command that
+  fails locally goes through airsend.cloud if the device has an `apiKey`.
+
+Each page above gives the details, the limits and what has not been tested.
+
+## About AirSend
+
 This is a Home Assistant integration for AirSend boxes, which can capture and control more than 350 equipements (Remote Switchs, Lights, Shutters, Gate... ) from 50 brands (Dio, Faac, Nice, Somfy...) by RF433 or RF868 radio commands.
 
-### Supported boxes
+**Supported boxes**
+
 - [AirSend](https://devmel.com/fr/airsend.html) (RF433)
 - [AirSend Duo](https://devmel.com/fr/airsend-duo.html) (RF433 & RF868)
 
@@ -65,7 +114,20 @@ devices:
 
 ## Installation
 
-### Manual installation (until the repository is available in HACS)
+### This fork
+
+The HACS links below install the **official** integration, without the features of
+this fork.
+
+1. Copy `custom_components/airsend` from this repository to
+   `/config/custom_components/airsend`, in place of the official version if it is
+   installed. Keep a copy of the former folder to go back.
+2. **Restart** Home Assistant.
+3. Go to **Settings → Integrations → Add integration** and search for `AirSend`,
+   unless it is already there. Entities created by version 4 of the official
+   integration keep their identifiers.
+
+### Official integration: manual installation (until the repository is available in HACS)
 
 
 1. In HACS, go to **Integrations** → click the three-dot menu → **Custom repositories**.
@@ -74,7 +136,9 @@ devices:
 4. **Restart** Home Assistant.
 5. Go to **Settings → Integrations → Add integration** and search for `AirSend`.
 
-### HACS (recommended)
+### Official integration: HACS
+
+[![airsend](https://img.shields.io/github/release/devmel/hass_airsend/all.svg?style=plastic&label=Current%20release)](https://github.com/devmel/hass_airsend) [![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=plastic)](https://github.com/hacs/integration) [![downloads](https://img.shields.io/github/downloads/devmel/hass_airsend/total?style=plastic&label=Total%20downloads)](https://github.com/devmel/hass_airsend)
 
 1. Ensure [HACS](https://hacs.xyz) is installed.
 2. Search for `AirSend` in HACS and install it, or use the button below.
@@ -105,126 +169,7 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 | `bind` | Channel ID to bind for incoming RF messages |
 | `refresh` | Poll interval in seconds (default: 300). Covers also use it to re-check reachability, and retry every 30 s while the bridge looks down so entities recover on their own |
 | `invert` | Give possibility to reverse command UP/DOWN as DOWN/UP |
-| `position` | Read the real position of a two-way io-homecontrol cover, see below |
-
-## Real position of io-homecontrol covers
-
-See [Somfy IO commands](docs/somfy-io.md) for every command, what was tested and
-the planned stop button.
-
-AirSendWebService only sends one-way io-homecontrol commands, so Home Assistant
-has to assume where a cover is. Once the motor is also paired in two-way mode
-through the AirSend Duo, the integration asks the motor for its real position.
-
-Covers with two-way position tracking get a position slider automatically.
-Open the cover details to choose an opening from 0% (closed) to 100% (open).
-The slider sends a one-way `LEVEL` command. The displayed position comes
-from the motor over the two-way link. For example, a VELUX solar shutter
-accepted a 62% opening and reported 38% closure at rest. Other motors may
-report their position without accepting an absolute target.
-
-### Pairing assistant
-
-The cover must already respond to AirSend in one-way mode. No other remote is
-needed.
-
-1. Open **Settings > Devices & services > AirSend > Configure**.
-2. Choose the cover, and stay where you can see it. The assistant uses the one-way
-   command to ask the motor to accept a new controller: the cover moves briefly.
-3. Say what moved. No key is sent unless **only** the chosen cover moved.
-4. The assistant finds the motor, gives it the key of this Home Assistant, checks
-   that it holds it and shows its position. Confirm that it is right.
-
-Things to know:
-
-* Pair one cover at a time. If an attempt fails after the cover moved, start again
-  at once: the motor stays in pairing mode for a while, and the assistant
-  continues without moving it again. It stops if several motors answer, or if the
-  type is not the expected one.
-* One-way commands kept working on the VELUX solar shutter used to develop this.
-  This is not guaranteed for other motors: keep access to the motor button.
-* Only that shutter has been paired for real, with the tool this assistant was
-  ported from. Windows and other brands, including Somfy, have not been tested.
-* A motor that already has a two-way controller does not answer. The assistant
-  never removes a controller and never resets a motor.
-* The key is stored in `.storage/airsend.two_way`, which is part of the Home
-  Assistant backups. It is not encrypted. Without it, motors must be paired again.
-
-### Addresses in `airsend.yaml`
-
-A motor paired with another tool can be declared by hand. These addresses have
-priority over the assistant:
-
-```yaml
-devices:
-  Bedroom shutter:
-    type: 4098
-    spurl: !secret spurl
-    channel:
-      id: 26848
-      source: 123456789
-    position:
-      controller: !secret io_controller # six hexadecimal digits, between quotes
-      motor: !secret io_motor           # six hexadecimal digits, between quotes
-      interval: 1800                    # seconds, optional
-```
-
-* The tested shutter gives its position without asking for the two-way key, so the
-  key is not needed here.
-* The position is read 10 s after OPEN, CLOSE or a slider move with a known
-  direction, and 6 s after STOP or a command with an unknown direction,
-  then every 10 s until it is stable, then at each `interval`. A movement started from another remote is only
-  seen at the next reading. `homeassistant.update_entity` reads it on demand.
-* Each reading wakes the motor up. Its effect on the battery of a solar shutter
-  has not been measured: avoid short intervals.
-* If a reading fails, the last position is kept and the attribute
-  `position_stale` is `true`. `position_updated` gives the time of the last
-  successful reading. The answer of the motor is not authenticated.
-* `spurl` must contain the IPv4 address of the box (directly or with `rhost`),
-  and Home Assistant must reach it on UDP port 33863 without address translation.
-* `invert` does not apply to the position reported by the motor.
-
-## Intermediate position of Profalux covers
-
-Every Profalux cover (channel `id: 25455`) automatically gets an **Intermediate
-position** button, without any option. It sends the cover to the position stored
-in its motor. It uses the same radio channel as the cover, always through the
-local connection.
-
-The cover details dialog automatically provides a three-position slider.
-Drag the handle and release it when the desired command appears. The top
-quarter selects **Open**, the middle half selects **Favorite** and the bottom
-quarter selects **Close**. Crossing the middle during a drag sends no command.
-You can also tap the drawing or use the arrow keys.
-
-**Favorite** recalls the position stored in the motor. The **Favorite** button
-between **Stop** and **Close** does the same thing. Neither changes the stored
-position. The center mark is a shortcut, not a 50% opening measurement.
-
-Profalux motors do not report position. The slider follows the last command
-sent through this integration, including commands sent from another dashboard.
-After **Stop**, the position is unknown. A separate remote can move the cover
-without updating Home Assistant.
-
-The extra controls use the Home Assistant 2026.12 cover dialog layout.
-If a frontend update changes the layout, the separate **Intermediate
-position** button remains available.
-
-### Optional: show it on the same line as the cover
-
-Home Assistant shows the button on its own line. The integration also provides a
-row that puts it next to STOP. There is no file to copy and no resource to add:
-use the row in an **Entities** card.
-
-```yaml
-type: entities
-entities:
-  - type: custom:airsend-cover-row
-    entity: cover.bedroom
-```
-
-The button of the same cover is found automatically. `intermediate` selects
-another button and `intermediate_name` changes the text shown on hover.
+| `position` | Read the real position of a [two-way io-homecontrol cover](docs/two-way-io.md#addresses-in-airsendyaml) |
 
 ## One conversation at a time
 

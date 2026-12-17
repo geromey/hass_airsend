@@ -5,6 +5,7 @@ from typing import Any
 from homeassistant.components.cover import CoverEntity, CoverEntityFeature
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -16,6 +17,7 @@ from .coordinator import AirSendCoordinator
 from .device import TransferResult
 from .io2w import Io2wError
 from .position import PositionTracker
+from .window import Result
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -60,6 +62,12 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         """Record the requested preset without inventing a measured percentage."""
         self._closed = False
         self._last_command = "favorite"
+        self.async_write_ha_state()
+
+    @callback
+    def _moved(self) -> None:
+        """Read the position: rain or another entity may have moved the cover."""
+        self._tracker.command_sent(None)
         self.async_write_ha_state()
 
     @callback
@@ -172,6 +180,9 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             self._tracker.start(
                 last_state.attributes.get("current_position") if last_state else None
             )
+            self.async_on_remove(
+                async_dispatcher_connect(self.hass, self._device.signal_moved, self._moved)
+            )
         self.async_write_ha_state()
         # Validate reachability right after startup (bridge may still be
         # coming up after a host/VM restart) instead of waiting one interval
@@ -189,8 +200,26 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if self._tracker:
             self._tracker.refresh()
 
-    async def _send(self, note: dict, moving: str | None = None) -> bool:
-        """Send a command and update availability accordingly."""
+    async def _send(self, note: dict, moving: str | None = None, order=None) -> bool:
+        """Send a command and update availability accordingly.
+
+        A two-way window first gets ``order``, and ``note`` only if it did not
+        confirm it. Both ask for the same thing, so receiving them both is harmless.
+        """
+        if self._tracker and (window := self.coordinator.window):
+            result = await order(window)
+            if result is Result.REPLACED:
+                return False
+            if result in (Result.SENT, Result.REFUSED):
+                self._tracker.command_sent(moving if result is Result.SENT else None)
+                self.async_write_ha_state()
+                if result is Result.REFUSED:
+                    raise HomeAssistantError(f"{self._device.name} refused the command")
+                return True
+            _LOGGER.warning(
+                "Two-way order to '%s' %s, using the one-way command",
+                self._device.name, result.value,
+            )
         # The addon overwrites the state of the entity that sent the command with
         # an assumed one. Preserve motor readings and Profalux preset commands.
         managed = self._tracker or self._device.has_intermediate_position
@@ -220,7 +249,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         return {"method": 1, "type": 0, "value": value}
 
     async def async_open_cover(self, **kwargs: Any) -> None:
-        if await self._send(self._up_note(), "opening"):
+        if await self._send(self._up_note(), "opening", lambda w: w.async_move(100)):
             self._last_command = "open"
             self._closed = False
             if self._device.is_cover_with_position:
@@ -228,7 +257,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             self.async_write_ha_state()
 
     async def async_close_cover(self, **kwargs: Any) -> None:
-        if await self._send(self._down_note(), "closing"):
+        if await self._send(self._down_note(), "closing", lambda w: w.async_move(0)):
             self._last_command = "close"
             self._closed = True
             if self._device.is_cover_with_position:
@@ -237,7 +266,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
 
     async def async_stop_cover(self, **kwargs: Any) -> None:
         note = {"method": 1, "type": 0, "value": "STOP"}
-        if await self._send(note):
+        if await self._send(note, order=lambda w: w.async_stop()):
             self._last_command = "stop"
             self._closed = False
             if self._device.is_cover_with_position:
@@ -255,7 +284,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             moving = None
             if current is not None and current != position and not self._tracker.stale:
                 moving = "opening" if position > current else "closing"
-            await self._send(note, moving)
+            await self._send(note, moving, lambda w: w.async_move(position))
             return
         if await self._send(note):
             self._attr_current_cover_position = position

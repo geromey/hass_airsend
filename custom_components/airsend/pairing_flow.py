@@ -216,7 +216,8 @@ class PairingFlow(config_entries.OptionsFlow):
         motor = self._expected(found)
         _, key = await self._store.async_controller()
         # Saved first: the motor may keep the key even if its answer is lost
-        await self._store.async_set_motor(self._device.channel, motor.address, paired=False)
+        await self._store.async_set_motor(self._device.channel, motor.address, paired=False,
+                                          manufacturer=pairing.MANUFACTURERS[motor.manufacturer])
         try:
             outcome = await self._run(pairing.install_key, motor.address, system_key=key)
         except io2w.Interrupted:

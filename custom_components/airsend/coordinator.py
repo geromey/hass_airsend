@@ -28,6 +28,7 @@ class AirSendCoordinator(DataUpdateCoordinator):
         )
         self._device = device
         self._availability_failures = 0
+        self.window = None  # set by window.py for a two-way roof window
         # Data structure shared across all entities of this device
         self.data = {
             "state": None,

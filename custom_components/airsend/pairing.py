@@ -28,6 +28,10 @@ TRANSFER_KEY = bytes.fromhex("34c3466ed88f4e8e16aa473949884373")
 SHORT = 24
 LONG = io2w.SENT
 DISCOVERY_SIZE = 54
+CALL_SIZE = 60
+# Two groups are in use. VELUX and Somfy controllers call 3B, which a VELUX window
+# answered. The two VELUX solar shutters were found with 3F.
+DISCOVERY_GROUPS = (b"\0\0\x3b", b"\0\0\x3f")
 # The motor answers a discovery on one of the three io-homecontrol frequencies.
 FREQUENCIES = (868_250_000, 868_950_000, 869_850_000)
 LISTEN_TIME = 2.0
@@ -38,6 +42,8 @@ ACKNOWLEDGEMENTS = 6
 CHALLENGES = 14
 TRANSFERS = 3
 VERIFICATIONS = 8
+# A real window answered three broadcast calls out of five.
+BROADCAST_CALLS = 6
 POLLS = 64
 
 MANUFACTURERS = {1: "VELUX", 2: "Somfy"}
@@ -120,15 +126,15 @@ def roll_call(hub: bytes, key: bytes, challenge: bytes) -> bytes:
     return _frame(0xC0, 0x30, b"\0\0\x3b", hub, 0x2A, data)
 
 
-# --- Discovery ------------------------------------------------------------
+# --- Broadcasts -----------------------------------------------------------
 
 
-def _discovery_fifo(hub: bytes) -> bytes:
-    """Encode the request with its own preamble and synchronization."""
-    bits = io2w._bits(_frame(0xC0, 0x10, b"\0\0\x3f", hub, 0x28)) + [1] * 41
+def _broadcast_fifo(body: bytes, size: int) -> bytes:
+    """Encode a request with its own preamble and synchronization."""
+    bits = io2w._bits(body) + [1] * 41
     bits += [0] * (-len(bits) % 8)
-    body = bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8))
-    return b"\xaa" * 32 + b"\xff\xb3" + body
+    data = bytes(int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8))
+    return b"\xaa" * (size - 2 - len(data)) + b"\xff\xb3" + data
 
 
 def _listening(word: bytes) -> bytearray:
@@ -140,14 +146,14 @@ def _listening(word: bytes) -> bytearray:
     return profile
 
 
-def _discovery_answer(payload: bytes, word: bytes, hub: bytes) -> Motor | None:
+def _broadcast_answer(payload: bytes, word: bytes, hub: bytes, command: int) -> Motor | None:
     if (
         len(payload) != 59 or payload[0] != 2 or payload[2:4] != b"\x20\x21"
         or payload[42:48] != word + b"\xba\x83\x05"
     ):
         return None
     frame = io2w.decode(payload[5:37])
-    if frame is None or len(frame) != 18 or frame[0] & 0x20 or frame[8] != 0x29:
+    if frame is None or len(frame) != 18 or frame[0] & 0x20 or frame[8] != command:
         return None
     source = frame[5:8]
     if frame[2:5] != hub or source in (bytes(3), b"\xff" * 3, hub):
@@ -159,7 +165,7 @@ def _discovery_answer(payload: bytes, word: bytes, hub: bytes) -> Motor | None:
 _CHECK = ((0xC0, 25), (0xF5, 1), (0xFB, 1), (0xFA, 1), (0xFE, 8))
 
 
-def _prepare_discovery(session, send: bytes) -> bytes:
+def _prepare_broadcast(session, send: bytes) -> bytes:
     """Install the transmission profile without sending, and return the state.
 
     Changing the profile makes the box run its reception program. The usual one
@@ -188,22 +194,24 @@ def _prepare_discovery(session, send: bytes) -> bytes:
     return state
 
 
-def _discover_once(session, hub: bytes, word: bytes, send_word: bytes) -> set[Motor]:
-    """Send one discovery, then listen on a single frequency."""
+def _broadcast(
+    session, body: bytes, size: int, answer: int, word: bytes, send_word: bytes
+) -> set[Motor]:
+    """Send one request of ``size`` bytes, then listen on a single frequency."""
     listen = _listening(word)
     send = _listening(send_word)[:51]
-    send[10], send[22], send[27] = DISCOVERY_SIZE, 0, 0x30
-    before = _prepare_discovery(session, bytes(send))
-    load = bytes([1, DISCOVERY_SIZE + 1, 0, 0x7F]) + _discovery_fifo(hub)
+    send[10], send[22], send[27] = size, 0, 0x30
+    before = _prepare_broadcast(session, bytes(send))
+    load = bytes([1, size + 1, 0, 0x7F]) + _broadcast_fifo(body, size)
     session.exchange(0x125, load, len(load) - 1)
-    loaded = before[:27] + bytes([DISCOVERY_SIZE]) + before[28:]
+    loaded = before[:27] + bytes([size]) + before[28:]
     if session.spi(*_CHECK) != loaded or session.spi(*_CHECK) != loaded:
         raise Io2wError("the request was not loaded")
     # Transmit, wait for the end and listen, all in one request to the box.
     seen = len(session.events)
     poll = bytes([2, 0, 0xF5, 0, 2, 0, 0xFA, 0])
     run = bytes([1, 1, 0, 0x35]) + poll * POLLS + bytes(listen[1:])
-    _check_transmission(session.exchange(0x125, run, len(run) - 1))
+    _check_transmission(session.exchange(0x125, run, len(run) - 1), size)
     try:
         session.receive(0x125, LISTEN_TIME)
     except TimeoutError:
@@ -213,15 +221,17 @@ def _discover_once(session, hub: bytes, word: bytes, send_word: bytes) -> set[Mo
     status = session.spi((0xC0, 25), (0xF5, 1), (0xFA, 1))
     if status != bytes(listen[4:29]) + bytes([RX, 0]):
         raise Io2wError("unexpected radio state")
-    answers = (_discovery_answer(event, word, hub) for event in session.events[seen:])
+    answers = (
+        _broadcast_answer(event, word, body[5:8], answer) for event in session.events[seen:]
+    )
     return {motor for motor in answers if motor}
 
 
-def _check_transmission(reply: bytes) -> None:
+def _check_transmission(reply: bytes, size: int) -> None:
     end = 3 + 8 * POLLS
     if reply[:2] != b"\x01\0" or reply[end:end + 2] != b"\x30\0":
         raise Io2wError("unexpected register answer")
-    sent, left, state = False, DISCOVERY_SIZE, None
+    sent, left, state = False, size, None
     for i in range(3, end, 8):
         state, count = reply[i + 3], reply[i + 7]
         if count > left or state == 0x16:
@@ -241,11 +251,13 @@ def discover(address, key: bytes, hub: bytes, channel: tuple[int, int], stop=Non
     def job(session, word, prefix):
         if session.payload_limit < 572:
             raise Io2wError("unsupported AirSend box")
-        for frequency in FREQUENCIES:
-            io2w._check(stop)
-            found = _discover_once(session, hub, io2w.frequency_word(prefix, frequency), word)
-            if found:
-                return found
+        for group in DISCOVERY_GROUPS:
+            request = _frame(0xC0, 0x10, group, hub, 0x28)
+            for frequency in FREQUENCIES:
+                io2w._check(stop)
+                listen = io2w.frequency_word(prefix, frequency)
+                if found := _broadcast(session, request, DISCOVERY_SIZE, 0x29, listen, word):
+                    return found
         return set()
 
     return io2w.converse(address, key, channel, job, stop, verify_memory=True)
@@ -384,8 +396,41 @@ def verify(
     """Return whether the motor proves that it holds the key, and its closure.
 
     A resting motor needs a long preamble, but a motor that is still awake after
-    the pairing ignores it: use both in turn.
+    the pairing ignores it: use both in turn. A real window never answered this
+    way, for an unknown reason, but answered the call sent like a discovery.
     """
+    holds, closed = _verify_directly(address, key, hub, motor, channel, system_key, stop)
+    if holds or not _answers_broadcast(address, key, hub, motor, channel, system_key, stop):
+        return holds, closed
+    try:
+        return True, io2w.read_position(address, key, hub, motor, channel, stop, True).closed
+    except io2w.NoAnswer:
+        return True, None
+
+
+def _answers_broadcast(address, key, hub, motor, channel, system_key, stop) -> bool:
+    """Return whether the motor answers a call that only holders of the key answer."""
+
+    def job(session, word, _prefix):
+        if session.payload_limit < 572:
+            raise Io2wError("unsupported AirSend box")
+        for attempt in range(1, BROADCAST_CALLS + 1):
+            io2w._check(stop)
+            call = roll_call(hub, system_key, secrets.token_bytes(6))
+            found = _broadcast(session, call, CALL_SIZE, 0x2B, word, word)
+            if any(other.address == motor for other in found):
+                _LOGGER.info("Pairing check: broadcast call %d answered", attempt)
+                return True
+        _LOGGER.warning("Pairing check: no answer to %d broadcast calls", BROADCAST_CALLS)
+        return False
+
+    return io2w.converse(address, key, channel, job, stop, verify_memory=True)
+
+
+def _verify_directly(
+    address, key, hub, motor, channel, system_key, stop
+) -> tuple[bool, float | None]:
+    """Check the key and read the position with the profile of the readings."""
     ask_position = io2w.encode(io2w.position_request(hub, motor), LONG)
 
     def job(session, word, _prefix):

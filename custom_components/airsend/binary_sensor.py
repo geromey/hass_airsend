@@ -1,4 +1,4 @@
-"""AirSend binary sensors — state monitoring for AirSend boxes (type 0)."""
+"""AirSend binary sensors: state of the boxes and rain sensor of the windows."""
 import logging
 
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorDeviceClass
@@ -9,6 +9,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import AirSendCoordinator
+from .device import Device
+from .window import RainCoordinator
 from . import DOMAIN
 
 _LOGGER = logging.getLogger(DOMAIN)
@@ -26,6 +28,8 @@ async def async_setup_entry(
     for name, coordinator in coordinators.items():
         if coordinator.device.is_airsend:
             entities.append(AirSendStateSensor(coordinator))
+        if coordinator.window and coordinator.window.rain:
+            entities.append(AirSendRainSensor(coordinator.device, coordinator.window.rain))
     async_add_entities(entities)
 
 
@@ -59,3 +63,24 @@ class AirSendStateSensor(CoordinatorEntity, BinarySensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         return self.coordinator.device.device_info
+
+
+class AirSendRainSensor(CoordinatorEntity[RainCoordinator], BinarySensorEntity):
+    """Rain sensor of a two-way window. Unknown while the window does not answer."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "rain"
+    _attr_device_class = BinarySensorDeviceClass.MOISTURE
+
+    def __init__(self, device: Device, rain: RainCoordinator) -> None:
+        super().__init__(rain)
+        self._attr_unique_id = f"{DOMAIN}_{device.unique_channel_name}_rain"
+        self._attr_device_info = device.device_info
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.coordinator.data if self.coordinator.last_update_success else None

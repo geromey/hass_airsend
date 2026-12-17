@@ -7,8 +7,8 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from . import DOMAIN, io2w
-from .box import get_box
-from .device import CHANNEL_IO, Device
+from .device import Device
+from .link import Link
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -37,23 +37,11 @@ class PositionTracker:
 
     def __init__(self, hass: HomeAssistant, device: Device, updated: CALLBACK_TYPE) -> None:
         """Parse the options. Raises Io2wError if they are invalid."""
-        config = device.position_config
-        if not isinstance(config, dict):
-            raise io2w.Io2wError("position needs the controller and motor addresses")
-        self._hub = io2w.parse_address(config.get("controller"))
-        self._motor = io2w.parse_address(config.get("motor"))
-        io2w.position_request(self._hub, self._motor)
-        self._address, self._key = io2w.parse_locator(device.spurl)
-        try:
-            self._channel = (int(device.channel["id"]), int(device.channel["source"]))
-            self._interval = max(MIN_INTERVAL, int(config.get("interval", DEFAULT_INTERVAL)))
-        except (KeyError, TypeError, ValueError) as err:
-            raise io2w.Io2wError("position needs a channel with id and source") from err
-        if self._channel[0] != CHANNEL_IO:
-            raise io2w.Io2wError("position is only available on io-homecontrol channels")
+        self._link = Link(device)
+        self._interval = self._link.seconds("interval", DEFAULT_INTERVAL, MIN_INTERVAL)
         self._hass = hass
         self._name = device.name
-        self._box = get_box(device.spurl)
+        self._box = self._link.box
         self._updated = updated
         self._cancel_timer: CALLBACK_TYPE | None = None
         self._task = None
@@ -128,11 +116,7 @@ class PositionTracker:
     async def _read_once(self) -> float:
         """Read once and return the delay before the next reading."""
         try:
-            status = await self._box.read(
-                lambda stop: io2w.read_position(
-                    self._address, self._key, self._hub, self._motor, self._channel, stop
-                )
-            )
+            status = await self._link.position()
         except io2w.Interrupted:
             return QUIET
         except io2w.Io2wError as err:

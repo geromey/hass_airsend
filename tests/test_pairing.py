@@ -55,8 +55,24 @@ def test_discovery_finds_the_waiting_motor_only() -> None:
         assert pairing.discover(duo.address, KEY, HUB, CHANNEL) == {Motor(MOTOR, 0x80, 1)}
         duo.motors[0].waiting = False
         assert pairing.discover(duo.address, KEY, HUB, CHANNEL) == set()
-    assert commands(duo) == [0x28] * 4  # one answer, then three frequencies
+    assert commands(duo) == [0x28] * 7  # one answer, then two groups on three frequencies
     assert duo.restored and duo.closed == 2
+
+
+@pytest.mark.parametrize("group", pairing.DISCOVERY_GROUPS)
+def test_discovery_calls_both_groups(group) -> None:
+    """A real window answered 3B after a discovery to 3F had failed."""
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor(kind=0x0101)]
+        duo.motors[0].groups = (group,)
+        assert pairing.discover(duo.address, KEY, HUB, CHANNEL) == {Motor(MOTOR, 0x0101, 1)}
+    assert duo.sent[-1][2:5] == group
+
+
+def test_discovery_frame_matches_a_public_velux_exchange() -> None:
+    with FakeDuo() as duo:
+        pairing.discover(duo.address, KEY, bytes.fromhex("438d43"), CHANNEL)
+    assert duo.sent[0].hex() == "c81000003b438d4328"
 
 
 def test_discovery_reports_every_motor() -> None:
@@ -183,3 +199,25 @@ def test_verifies_a_motor_awake_or_resting(awake) -> None:
         duo.only_woken = not awake
         assert verify(duo) == (True, 24.5)
         assert commands(duo) == ([0x2A, 0x03] if awake else [0x2A, 0x2A, 0x03, 0x03])
+
+
+def test_verifies_a_motor_that_only_answers_broadcasts() -> None:
+    """The real window missed every direct call and two broadcasts out of five."""
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor(kind=0x0101)]
+        duo.motors[0].key = SECRET
+        duo.missed_calls = 2
+        assert verify(duo) == (True, 24.5)
+        assert commands(duo) == [0x2A] * (pairing.VERIFICATIONS + 3) + [0x03]
+        duo.sent.clear()
+        assert verify(duo, bytes(16)) == (False, None)
+        assert commands(duo) == [0x2A] * (pairing.VERIFICATIONS + pairing.BROADCAST_CALLS)
+    assert duo.restored and duo.closed == 5
+
+
+def test_another_holder_of_the_key_does_not_confirm_the_motor() -> None:
+    with FakeDuo() as duo:
+        duo.motors = [FakeMotor(OTHER)]
+        duo.motors[0].key = SECRET
+        duo.missed_calls = 0
+        assert verify(duo) == (False, None)

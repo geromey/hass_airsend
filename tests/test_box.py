@@ -129,3 +129,43 @@ async def test_cancelled_reading_keeps_the_box_until_it_is_restored() -> None:
     with pytest.raises(asyncio.CancelledError):
         await reading
     assert done.is_set() and not box.busy
+
+
+async def test_order_interrupts_a_reading_but_not_the_reverse() -> None:
+    box = Box()
+    started = threading.Event()
+    order = []
+
+    def reading(stop):
+        started.set()
+        while not stop.is_set():
+            time.sleep(0.005)
+        order.append("interrupted")
+
+    def command(stop):
+        time.sleep(0.05)
+        assert not stop.is_set()
+        order.append("sent")
+
+    first = asyncio.create_task(box.read(reading))
+    while not started.is_set():
+        await asyncio.sleep(0.005)
+    await asyncio.gather(box.order(command, threading.Event()),
+                         box.order(command, threading.Event()), first)
+    assert order == ["interrupted", "sent", "sent"]
+
+
+async def test_order_waits_for_the_end_of_a_one_way_command(monkeypatch) -> None:
+    monkeypatch.setattr(box_module, "TWO_WAY_GAP", 0.2)
+    box = Box()
+
+    async def elapsed() -> float:
+        start = time.monotonic()
+        await box.order(lambda stop: None, threading.Event())
+        return time.monotonic() - start
+
+    assert await elapsed() < 0.1
+    async with box.command():
+        pass
+    assert await elapsed() >= 0.19
+    assert await elapsed() < 0.1

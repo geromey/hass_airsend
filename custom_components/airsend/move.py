@@ -1,6 +1,6 @@
-"""Experimental two-way movement of one paired motor, through an AirSend Duo.
+"""Two-way movement of one paired motor, through an AirSend Duo.
 
-Nothing in the integration uses this module: covers are still moved by the
+Only roof windows use it, see window.py. Other covers are still moved by the
 one-way command.
 
 A solar motor sends a challenge, then rests again before the box can answer:
@@ -77,6 +77,11 @@ def movement_request(hub: bytes, motor: bytes, opening: int) -> bytes:
     return pairing._frame(0x40, 0x20, motor, hub, 0x00, b"\x01\x63" + target + b"\x80\xd8\x06\0")
 
 
+def ventilation_request(hub: bytes, motor: bytes) -> bytes:
+    """Build the order to reach the ventilation position stored in a window."""
+    return pairing._frame(0x40, 0x20, motor, hub, 0x00, b"\x01\x63\xd8\x03\0\0")
+
+
 def proves_movement(opening: int, before: Position, first: Position, second: Position) -> bool:
     """Return whether two readings after the order prove that it was executed.
 
@@ -101,6 +106,19 @@ def move(
     have accepted it. ``stop`` is ignored once the motor gave a challenge.
     """
     body = movement_request(hub, motor, opening)
+    return _order(address, key, hub, motor, channel, system_key, body, stop, wake)
+
+
+def ventilate(
+    address, key: bytes, hub: bytes, motor: bytes, channel: tuple[int, int],
+    system_key: bytes, stop=None,
+) -> Attempt:
+    """Send a window to its ventilation position, like ``move``."""
+    body = ventilation_request(hub, motor)
+    return _order(address, key, hub, motor, channel, system_key, body, stop, io2w.WAKE)
+
+
+def _order(address, key, hub, motor, channel, system_key, body, stop, wake) -> Attempt:
     command = io2w.encode(body, COMMAND)
     # The first computation loads the cipher, which takes more than a millisecond.
     io2w.encode(pairing.proof(hub, motor, system_key, body, bytes(6)), PROOF)

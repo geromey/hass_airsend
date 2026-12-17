@@ -1,13 +1,17 @@
 /**
- * Entities card row: up, stop, intermediate position and down on one line.
+ * Entities card row: up, stop, stored position and down on one line.
  *
  *   - type: custom:airsend-cover-row
  *     entity: cover.bedroom
  *
- * The intermediate position button of the same device is found automatically.
+ * The button of the same device is found automatically: intermediate position of
+ * a Profalux cover, or ventilation of a roof window.
  * Optional: "intermediate" (another button) and "intermediate_name" (label).
  */
 const UNAVAILABLE = "unavailable";
+const PRESET_KEY = "intermediate_position";
+// Buttons added to the controls, with the label of the cover dialog.
+const STORED = { [PRESET_KEY]: "Favorite", ventilation: "Ventilation" };
 
 function findIntermediate(hass, cover) {
   const entities = hass?.entities;
@@ -18,8 +22,12 @@ function findIntermediate(hass, cover) {
       button.device_id === entry.device_id &&
       button.platform === "airsend" &&
       button.entity_id.startsWith("button.") &&
-      button.translation_key === "intermediate_position"
+      Object.hasOwn(STORED, button.translation_key)
   )?.entity_id;
+}
+
+function storedIcon(hass, button) {
+  return hass.states[button]?.attributes?.icon || "mdi:window-shutter-settings";
 }
 
 class AirSendCoverRow extends HTMLElement {
@@ -50,7 +58,7 @@ class AirSendCoverRow extends HTMLElement {
     this._buttons = [
       ["ui.card.cover.open_cover", "Open", "mdi:arrow-up", "cover", "open_cover", entity],
       ["ui.card.cover.stop_cover", "Stop", "mdi:stop", "cover", "stop_cover", entity],
-      [null, "Intermediate position", "mdi:window-shutter-settings", "button", "press", intermediate],
+      [null, "Intermediate position", storedIcon(this._hass, intermediate), "button", "press", intermediate],
       ["ui.card.cover.close_cover", "Close", "mdi:arrow-down", "cover", "close_cover", entity],
     ].filter(([, , , , , target]) => target).map(([key, fallback, icon, domain, service, target]) => {
       const button = document.createElement("ha-icon-button");
@@ -108,7 +116,9 @@ function updateIntermediate(dialog) {
   const cover = bar?.stateObj?.entity_id;
   const hass = dialog.hass;
   const target = stop && bar.mode === "position" && findIntermediate(hass, cover);
-  updatePresetSlider(dialog, bar, cover, target);
+  const key = target && hass.entities[target].translation_key;
+  // A window reports its position: its native slider is right.
+  updatePresetSlider(dialog, bar, cover, key === PRESET_KEY && target);
   let button = root?.querySelector("[data-airsend-intermediate]");
   if (!target) {
     button?.remove();
@@ -121,9 +131,10 @@ function updateIntermediate(dialog) {
     const content = document.createElement("div");
     content.className = "content";
     const icon = document.createElement("ha-icon");
-    icon.icon = "mdi:window-shutter-settings";
+    icon.icon = storedIcon(hass, target);
     const label = document.createElement("span");
-    label.textContent = "Favorite";
+    label.textContent = key === PRESET_KEY ? STORED[key] :
+      hass.entities[target].name || STORED[key];
     content.append(icon, label);
     button.append(content);
     button.addEventListener("click", (event) => {
@@ -137,7 +148,7 @@ function updateIntermediate(dialog) {
     });
     stop.after(button);
   }
-  button.label = hass.entities[target].name || "Intermediate position";
+  button.label = hass.entities[target].name || STORED[key];
   button.disabled = !available(hass, cover) || !available(hass, target);
 }
 

@@ -10,7 +10,7 @@ import struct
 import threading
 import time
 
-from custom_components.airsend import io2w, pairing
+from custom_components.airsend import info, io2w, pairing
 
 KEY = bytes(range(16))
 HUB = bytes([0x91, 2, 3])
@@ -41,6 +41,7 @@ class FakeMotor:
         self.deaf = 0  # requests missed before each answer during the exchange
         self._missed = 0
         self.waiting = True
+        self.groups = pairing.DISCOVERY_GROUPS  # discovery groups that it hears
         self.key: bytes | None = None
         self._challenge = b""
         self._hub = b""
@@ -54,10 +55,17 @@ class FakeMotor:
         self.waits: list[float] = []  # time taken by each proof
         self._asked = 0.0
         self.hears: list[bool] = []  # whether a moving motor hears the next requests
+        # Answers to the information requests. Other ones are refused as unknown.
+        self.info: dict[int, bytes] = {}
+        self.guarded = False  # ask for the key before giving information
 
     def _answer(self, command: int, data: bytes = b"") -> list[bytes]:
         head = bytes([0x80 | 8 + len(data), 0]) + self._hub + self.source
         return [head + bytes([command]) + data]
+
+    def _present(self, command: int) -> list[bytes]:
+        data = self.kind.to_bytes(2, "big") + bytes(3) + bytes([self.brand, 0x9D, 0xFF, 0xFF])
+        return [b"\xd1\0" + self._hub + self.source + bytes([command]) + data]
 
     def _ask(self, body: bytes, challenge: bytes) -> list[bytes]:
         self._previous, self._challenge = body, challenge
@@ -66,13 +74,12 @@ class FakeMotor:
     def answer(self, body: bytes) -> list[bytes]:
         command, self._hub = body[8], body[5:8]
         if command == 0x28:
-            if not self.waiting:
+            if not self.waiting or body[2:5] not in self.groups:
                 return []
-            data = self.kind.to_bytes(2, "big") + bytes(3) + bytes([self.brand, 0x9D, 0xFF, 0xFF])
-            return [b"\xd1\0" + self._hub + self.source + b"\x29" + data]
+            return self._present(0x29)
         if command == 0x2A:
             good = self.key and pairing.roll_call(self._hub, self.key, body[9:15]) == body
-            return self._answer(0x2B) if good else []
+            return self._present(0x2B) if good else []
         if body[2:5] != self.source or self.behaviour == "silent":
             return []
         if self.hears and not self.hears.pop(0):
@@ -98,17 +105,26 @@ class FakeMotor:
                 return self._answer(0xFE, b"\x88")
             self._asked = time.monotonic()
             return self._ask(body, bytes([3, 1, 4, 1, 5, 9]))
+        if command in info.REQUESTS:
+            assert body[9:] == info.REQUESTS[command]
+            return self._ask(body, bytes([2, 7, 1, 8, 2, 8])) if self.guarded else self._inform(body)
         if command == 0x3D and self._previous[8] == 0x00:
             return self._move(body)
         if command == 0x3D:
             good = pairing.proof(self._hub, self.source, self.key, self._previous, self._challenge)
             assert body == good
+            if self._previous[8] in info.REQUESTS:
+                return self._inform(self._previous)
             return self._answer(0x33)
         if command == 0x03:
             closed = self.positions.pop(0) if self.positions else self.closed
             reply = status(closed, self.target, source=self.source)
             return [reply[:2] + self._hub + reply[5:]]
         raise AssertionError(hex(command))
+
+    def _inform(self, body: bytes) -> list[bytes]:
+        data = self.info.get(body[8])
+        return self._answer(0xFE, b"\x08") if data is None else self._answer(body[8] + 1, data)
 
     def _move(self, body: bytes) -> list[bytes]:
         """Execute the order if its proof is right and early enough."""
@@ -119,7 +135,9 @@ class FakeMotor:
         old = self.target
         if self.behaviour != "stuck":
             self.target = int.from_bytes(self._previous[11:13], "big")
-            if self.target != 0xD200:  # stop where it is
+            if self.target == 0xD803:  # ventilation position
+                self.closed = 0xBA00
+            elif self.target != 0xD200:  # stop where it is
                 self.closed = self.target
         if self.behaviour == "unheard":
             return []
@@ -147,6 +165,8 @@ class FakeDuo:
         self._restarts = True
         self.only_woken: bool | None = None  # hears only long or short preambles
         self._noise = 0
+        self.missed_calls: int | None = None  # no direct call heard, and broadcasts missed
+        self._broadcast = False
         self.motors: list[FakeMotor] = []  # motors waiting for a controller
         # Seconds needed to check or write one signature, and to send each answer.
         self.signature = 0.0
@@ -275,7 +295,7 @@ class FakeDuo:
         for body in answer or ():
             late = self.late if self.sent[-1][8] == 0x3D else 0
             time.sleep(max(0.0, started + self.air + late - time.monotonic()))
-            if body[8] == 0x29:
+            if self._broadcast:
                 event = bytes([2, 0, 32, 33, 0]) + io2w.encode(body, 32)
                 event += bytes([2, 0, 1, 7, 0]) + bytes(self.regs[13:16]) + b"\xba\x83\x05"
                 event += bytes([3, 0, 0xFF, 0xB3, 2, 0, 180, 3, 0, 0, 0])
@@ -307,12 +327,18 @@ class FakeDuo:
     def _transmit(self, data: bytes):
         """Receive a request and return the answers of the motors."""
         assert self.regs[6] == len(data)
-        discovery = data.startswith(b"\xaa" * 32 + b"\xff\xb3")
-        body = io2w.decode(data[34:] if discovery else data)
+        self._broadcast = data.startswith(b"\xaa" * 16)
+        body = io2w.decode(data.lstrip(b"\xaa")[2:] if self._broadcast else data)
         assert body is not None
         self.sent.append(body)
         if self.on_request:
             self.on_request()
+        if body[8] == 0x2A and self.missed_calls is not None:
+            if not self._broadcast:
+                return ()
+            if self.missed_calls:
+                self.missed_calls -= 1
+                return ()
         if self.motors:
             return [a for motor in self.motors for a in motor.answer(body)]
         return self.replies.pop(0) if self.replies else ()

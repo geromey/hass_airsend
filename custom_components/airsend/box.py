@@ -17,6 +17,9 @@ from .io2w import box_host
 
 # Seconds the transmitter is left free between two commands.
 COMMAND_GAP = 0.3
+# The addon may still be sending a one-way command after having answered: a
+# two-way order would cut it.
+TWO_WAY_GAP = 4
 
 _BOXES: dict[str, "Box"] = {}
 
@@ -29,6 +32,7 @@ class Box:
         self._abort = threading.Event()
         self._waiting = 0
         self._last_command: float | None = None
+        self._last_one_way = float("-inf")
 
     @property
     def busy(self) -> bool:
@@ -48,7 +52,7 @@ class Box:
         return time.monotonic() - self._last_command
 
     @contextlib.asynccontextmanager
-    async def command(self):
+    async def command(self, two_way: bool = False):
         """Hold the box for a command, interrupting a running reading."""
         self._waiting += 1
         self._abort.set()
@@ -59,11 +63,16 @@ class Box:
             if not self._waiting:
                 self._abort.clear()
         try:
-            if (left := COMMAND_GAP - self.idle_seconds) > 0:
+            left = COMMAND_GAP - self.idle_seconds
+            if two_way:
+                left = max(left, TWO_WAY_GAP - (time.monotonic() - self._last_one_way))
+            if left > 0:
                 await asyncio.sleep(left)
             yield
         finally:
             self._last_command = time.monotonic()
+            if not two_way:
+                self._last_one_way = self._last_command
             self._lock.release()
 
     async def read(self, job):
@@ -74,15 +83,27 @@ class Box:
         is cancelled: the job still has to restore the radio.
         """
         async with self._lock:
-            stop = _Stop(self._abort)
-            future = asyncio.get_running_loop().run_in_executor(None, job, stop)
-            try:
-                return await asyncio.shield(future)
-            except asyncio.CancelledError:
-                stop.set()
-                with contextlib.suppress(Exception):
-                    await future
-                raise
+            return await _in_thread(job, _Stop(self._abort))
+
+    async def order(self, job, stop: threading.Event):
+        """Run a blocking two-way order, with the priority of a command.
+
+        Unlike a reading, only ``stop`` or a cancellation ends it early.
+        """
+        async with self.command(two_way=True):
+            return await _in_thread(job, stop)
+
+
+async def _in_thread(job, stop):
+    """Run ``job`` and wait for its real end, even if the caller is cancelled."""
+    future = asyncio.get_running_loop().run_in_executor(None, job, stop)
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError:
+        stop.set()
+        with contextlib.suppress(Exception):
+            await future
+        raise
 
 
 class _Stop:

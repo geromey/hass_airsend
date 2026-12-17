@@ -129,6 +129,8 @@ class Device:
 
         # Two-way io-homecontrol addresses, to read the real position
         self._position = options.get("position")
+        self._manufacturer = "AirSend"
+        self._model = RTYPE_LABELS.get(self._rtype, "AirSend")
 
         # MAC and local IP — only for AirSend Box (type 0)
         # MAC derived from EUI-64 link-local IPv6 in spurl: sp://TOKEN@[fe80::xxxx]?gw=0&rhost=192.168.x.x
@@ -197,8 +199,8 @@ class Device:
         fields = {
             "identifiers": {(DOMAIN, self.unique_channel_name)},
             "name": self._name,
-            "manufacturer": "AirSend",
-            "model": RTYPE_LABELS.get(self._rtype, "AirSend"),
+            "manufacturer": self._manufacturer,
+            "model": self._model,
             "configuration_url": "https://app.airsend.cloud/",
         }
         if self._mac:
@@ -242,6 +244,16 @@ class Device:
     def position_config(self) -> dict | None:
         """Return the two-way io-homecontrol options of a cover, if any."""
         return self._position if self.is_cover else None
+
+    def set_product(self, manufacturer: str | None, model: str) -> None:
+        """Describe the product that the motor belongs to."""
+        self._manufacturer = str(manufacturer) if manufacturer else "AirSend"
+        self._model = model
+
+    @property
+    def signal_moved(self) -> str:
+        """Return the signal sent when something else may have moved the cover."""
+        return f"{DOMAIN}_{self.unique_channel_name}_moved"
 
     @property
     def spurl(self) -> str | None:

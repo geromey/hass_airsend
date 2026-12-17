@@ -50,11 +50,24 @@ class TwoWayStore:
         motor = self._motor(channel)
         return bytes.fromhex(motor["address"]) if motor and not motor["paired"] else None
 
-    async def async_set_motor(self, channel: dict, address: bytes, paired: bool) -> None:
+    def system_key(self, position) -> bytes | None:
+        """Return the key if this controller is the one of these options."""
+        controller = position.get("controller") if isinstance(position, dict) else None
+        if not isinstance(controller, str) or controller.lower() != self._data.get("controller"):
+            return None
+        return bytes.fromhex(self._data["key"])
+
+    async def async_set_motor(
+        self, channel: dict, address: bytes, paired: bool, manufacturer: str | None = None
+    ) -> None:
         """Save the motor of a cover. Unpaired motors are not used."""
-        self._data["motors"][_channel_key(channel)] = {
-            "address": address.hex(), "paired": paired
-        }
+        known = self._motor(channel)
+        if not manufacturer and known.get("address") == address.hex():
+            manufacturer = known.get("manufacturer")
+        motor = {"address": address.hex(), "paired": paired}
+        if manufacturer:
+            motor["manufacturer"] = manufacturer
+        self._data["motors"][_channel_key(channel)] = motor
         await self._store.async_save(self._data)
 
     async def async_forget_motor(self, channel: dict) -> None:
@@ -68,4 +81,6 @@ class TwoWayStore:
         if not motor.get("paired") or "position" in options:
             return options
         position = {"controller": self._data["controller"], "motor": motor["address"]}
+        if "manufacturer" in motor:
+            position["manufacturer"] = motor["manufacturer"]
         return {**options, "position": position}

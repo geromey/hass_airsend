@@ -8,7 +8,7 @@ from homeassistant.helpers.entity import DeviceInfo, generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.const import CONF_INTERNAL_URL, UnitOfTemperature, LIGHT_LUX
+from homeassistant.const import CONF_INTERNAL_URL, EntityCategory, UnitOfTemperature, LIGHT_LUX
 
 from .coordinator import AirSendCoordinator
 from .device import Device, to_bool
@@ -43,6 +43,9 @@ async def async_setup_entry(
                 coordinator.set_has_sensors(True)
                 entities.append(AirSendTempSensor(coordinator))
                 entities.append(AirSendIllSensor(coordinator))
+
+        if coordinator.window and coordinator.window.motor_name:
+            entities.append(AirSendMotorName(device, coordinator.window.motor_name))
 
     async_add_entities(entities)
 
@@ -163,3 +166,18 @@ class AirSendIllSensor(CoordinatorEntity, SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         return self.coordinator.device.device_info
+
+
+class AirSendMotorName(SensorEntity):
+    """Name that a two-way motor gives itself, read once."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "motor_name"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:engine-outline"
+    _attr_should_poll = False
+
+    def __init__(self, device: Device, name: str) -> None:
+        self._attr_unique_id = f"{DOMAIN}_{device.unique_channel_name}_motor_name"
+        self._attr_device_info = device.device_info
+        self._attr_native_value = name

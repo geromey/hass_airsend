@@ -87,11 +87,15 @@ async def test_complete_pairing(hass, start, duo, motor, addon, hass_storage) ->
     assert result["description_placeholders"]["position"] == "76"
     stored = hass_storage["airsend.two_way"]["data"]
     assert motor.key.hex() == stored["key"]
+    saved, = stored["motors"].values()
+    assert saved == {"address": MOTOR.hex(), "paired": False, "manufacturer": "VELUX"}
     assert hass.states.get(ENTITY).attributes.get("position_stale") is None
 
     result = await start.step(result, {"next_step_id": "save"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
+    saved, = hass_storage["airsend.two_way"]["data"]["motors"].values()
+    assert saved == {"address": MOTOR.hex(), "paired": True, "manufacturer": "VELUX"}
     assert "position_stale" in hass.states.get(ENTITY).attributes
     assert hass.states.get(ENTITY).attributes["supported_features"] & CoverEntityFeature.SET_POSITION
     assert (await start())["reason"] == "no_covers"

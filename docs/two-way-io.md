@@ -1,0 +1,203 @@
+# Two-way io-homecontrol (Somfy IO, VELUX)
+
+[Back to the README](../README.md)
+
+io-homecontrol is the radio protocol of Somfy IO, VELUX and other brands. The
+official AirSend addon only uses it in one way: it sends a command, and nobody
+knows whether the motor heard it. This fork also uses it in **two ways**: the motor
+gives its real position, and can confirm an order.
+
+> **Tested on two VELUX solar shutters and one VELUX roof window, with one AirSend
+> Duo.** No Somfy motor has been tested. DevMel, Somfy and VELUX do not support this
+> work, which comes from observing the radio and from public projects such as
+> [Home IO Control](https://github.com/laberning/home_io_control).
+
+Contents: [how it works](#how-it-works) · [what it does to your devices](#what-it-does-to-your-devices) ·
+[real position](#real-position-of-covers) · [pairing](#pairing-assistant) ·
+[`airsend.yaml`](#addresses-in-airsendyaml) · [roof windows](#roof-windows)
+
+See also [Somfy IO commands](somfy-io.md): every command, the bytes sent and what
+was tested.
+
+## How it works
+
+```mermaid
+flowchart LR
+    HA["Home Assistant<br>this integration"] -->|"Commands, HTTP"| ADDON["Official AirSend addon"]
+    ADDON -->|UDP| BOX["AirSend Duo"]
+    HA <-->|"Two-way exchanges, UDP port 33863"| BOX
+    BOX -->|"One-way commands"| M["Motor"]
+    BOX <-->|"Position, rain, confirmed orders"| M
+```
+
+| | Sent in | Confirmation |
+| --- | --- | --- |
+| Shutter: open, close, stop, position | One-way, by the addon | The position is read afterwards |
+| Roof window: open, close, stop, position | Two-way, then one-way if it is not confirmed | By the motor, and the position is read afterwards |
+| Roof window: ventilation | Two-way only | By the motor |
+| Position, rain, type and name | Two-way only | Not a command |
+
+1. **Pairing**, once. The motor must accept a new controller, Home Assistant, and
+   receive its secret key. The existing one-way remotes kept working on the motors
+   tested.
+2. **A question**, such as the position. The integration wakes the motor up, sends
+   the request and waits for the answer. The motors tested do not ask for the key.
+3. **An order**, for windows. The motor answers with a challenge, and the
+   integration proves that it holds the key. The motor then confirms the order.
+
+## What it does to your devices
+
+**On the AirSend Duo**
+
+* The integration sends its own requests to the box, with the password of the
+  `spurl`. They do not go through the addon, which cannot do this.
+* During an exchange, it loads other radio settings in the box, then restores and
+  checks the usual ones. It retries once if this fails, and writes it in the log.
+  The next exchange restores them too.
+* It reads the memory of the box to check that it knows the cover. It **never
+  writes to it** and does not touch the firmware.
+* The box cannot hear remotes or sensors during an exchange, which takes a few
+  seconds. Commands from Home Assistant interrupt a reading.
+
+**On the motor**
+
+* Pairing adds one controller to the motor. The integration has no function to
+  remove it: this requires a reset of the motor, described by its manufacturer.
+* A reading cannot move a cover or change a setting.
+* Each reading wakes the motor up. The effect on the battery of a solar product has
+  not been measured.
+
+**In Home Assistant**
+
+| File | Content |
+| --- | --- |
+| `.storage/airsend.two_way` | Address and **secret key** of this controller, addresses of the paired motors |
+| `.storage/airsend.motors` | Type and name given by each motor |
+
+* These files are not encrypted, and are part of the backups. Someone who has the
+  key and is within radio range could control the paired windows and shutters.
+* The log never contains the key.
+* Two-way exchanges stay on the local network.
+
+**What can go wrong**
+
+* The answers of a motor are not authenticated: another transmitter could fake a
+  position or the weather.
+* Home Assistant can be late after a movement started from a remote, until the next
+  reading.
+* Another program that uses the box at the same time can interrupt an exchange.
+
+## Real position of covers
+
+Covers with two-way position tracking get a position slider automatically.
+Open the cover details to choose an opening from 0% (closed) to 100% (open).
+The slider sends a one-way `LEVEL` command, except for
+[roof windows](#roof-windows). The displayed position comes
+from the motor over the two-way link. For example, a VELUX solar shutter
+accepted a 62% opening and reported 38% closure at rest. Other motors may
+report their position without accepting an absolute target.
+
+## Pairing assistant
+
+The cover must already respond to AirSend in one-way mode. No other remote is
+needed.
+
+1. Open **Settings > Devices & services > AirSend > Configure**.
+2. Choose the cover, and stay where you can see it. The assistant uses the one-way
+   command to ask the motor to accept a new controller: the cover moves briefly.
+3. Say what moved. No key is sent unless **only** the chosen cover moved.
+4. The assistant finds the motor, gives it the key of this Home Assistant, checks
+   that it holds it and shows its position. Confirm that it is right.
+
+Things to know:
+
+* Pair one cover at a time. If an attempt fails after the cover moved, start again
+  at once: the motor stays in pairing mode for a while, and the assistant
+  continues without moving it again. It stops if several motors answer, or if the
+  type is not the expected one.
+* One-way commands kept working on the VELUX solar shutter used to develop this.
+  This is not guaranteed for other motors: keep access to the motor button.
+* Two VELUX solar shutters have been paired for real, one of them with this
+  assistant. A VELUX window with a rain sensor was paired with a separate script,
+  after this assistant had failed to find it. The assistant now searches the same
+  way, but has not been tried again on a window. Other brands, including Somfy,
+  have not been tested.
+* A motor that already has a two-way controller does not answer. The assistant
+  never removes a controller and never resets a motor.
+* The key is stored in `.storage/airsend.two_way`, which is part of the Home
+  Assistant backups. It is not encrypted. Without it, motors must be paired again.
+
+## Addresses in `airsend.yaml`
+
+A motor paired with another tool can be declared by hand. These addresses have
+priority over the assistant:
+
+```yaml
+devices:
+  Bedroom shutter:
+    type: 4098
+    spurl: !secret spurl
+    channel:
+      id: 26848
+      source: 123456789
+    position:
+      controller: !secret io_controller # six hexadecimal digits, between quotes
+      motor: !secret io_motor           # six hexadecimal digits, between quotes
+      interval: 1800                    # seconds, optional
+      rain_interval: 300                # seconds, optional, roof windows only
+      manufacturer: VELUX               # shown in the device details, optional
+```
+
+* The tested shutter gives its position without asking for the two-way key, so the
+  key is not needed here.
+* The position is read 10 s after OPEN, CLOSE or a slider move with a known
+  direction, and 6 s after STOP or a command with an unknown direction,
+  then every 10 s until it is stable, then at each `interval`. A movement started from another remote is only
+  seen at the next reading. `homeassistant.update_entity` reads it on demand.
+* Each reading wakes the motor up. Its effect on the battery of a solar shutter
+  has not been measured: avoid short intervals.
+* If a reading fails, the last position is kept and the attribute
+  `position_stale` is `true`. `position_updated` gives the time of the last
+  successful reading. The answer of the motor is not authenticated.
+* `spurl` must contain the IPv4 address of the box (directly or with `rhost`),
+  and Home Assistant must reach it on UDP port 33863 without address translation.
+* `invert` does not apply to the position reported by the motor.
+
+## Roof windows
+
+A roof window that holds the two-way key **of this Home Assistant** gets more than
+a position. There is nothing to configure: 40 s after the start, the integration
+asks each such motor for its type, once. The type is kept in
+`.storage/airsend.motors`, and the entities below appear after an automatic reload
+of the integration.
+
+| Entity | What it does |
+| --- | --- |
+| Cover | Open, close, stop and position are sent in two-way mode first |
+| **Rain** binary sensor | `Wet` when the rain sensor keeps the window closed |
+| **Ventilation** button | Goes to the ventilation position of the window, 7% open on the tested one |
+| **Motor name** diagnostic sensor | The name that the motor gives itself, such as `Window operator` |
+
+The Ventilation button also appears between **Stop** and **Close** in the cover
+details, next to the native slider. The [dashboard row](profalux.md#optional-show-it-on-the-same-line-as-the-cover)
+shows it there too.
+
+The device details show `Roof window with rain sensor`, or `Roof window` without
+a rain sensor.
+
+* If the window does not confirm a two-way order, the same command is sent in
+  one-way mode. If it **refuses** the order, nothing else is sent and Home Assistant
+  shows an error. The Ventilation button has no one-way fallback.
+* The integration never sends the order that opens a window in spite of the rain.
+* **Rain** is read every 5 minutes, or every `rain_interval` seconds (60 at least).
+  It can therefore be late: do not rely on it to protect your home. It is
+  `Unknown` while the window does not answer.
+* The window does not say that it rains, only the lowest closure that it accepts.
+  Rain is deduced from a limit of 89% or more. Only dry weather has been observed
+  on the tested window.
+* A window paired with the key of another tool keeps its one-way commands and its
+  position only. So do shutters.
+* These orders were tested on one VELUX window with a separate script. In Home
+  Assistant, the position, the rain (in dry weather), the type and the name were read
+  on this window. Orders sent from the entities, and the one-way fallback, have only
+  been tested with a simulated box and motor.

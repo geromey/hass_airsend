@@ -14,6 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.const import CONF_INTERNAL_URL
 
 from . import DOMAIN
+from .window import Result, Window
 
 
 async def async_setup_entry(
@@ -31,6 +32,9 @@ async def async_setup_entry(
             entities.append(AirSendButton(hass, device))
         if device.has_intermediate_position:
             entities.append(AirSendIntermediateButton(device))
+    for coordinator in hass.data[DOMAIN][entry.entry_id]["coordinators"].values():
+        if coordinator.window:
+            entities.append(AirSendVentilationButton(coordinator.device, coordinator.window))
     async_add_entities(entities)
 
 
@@ -100,3 +104,27 @@ class AirSendIntermediateButton(ButtonEntity):
         if result not in (TransferResult.SUCCESS, TransferResult.SENT):
             raise HomeAssistantError(f"AirSend command not sent: {result.value}")
         async_dispatcher_send(self.hass, self._device.signal_intermediate)
+
+
+class AirSendVentilationButton(ButtonEntity):
+    """Send a window to the ventilation position stored in its motor."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "ventilation"
+    _attr_icon = "mdi:air-filter"
+    _attr_should_poll = False
+
+    def __init__(self, device: Device, window: Window) -> None:
+        self._device = device
+        self._window = window
+        self._attr_unique_id = f"{DOMAIN}_{device.unique_channel_name}_ventilation"
+        self._attr_device_info = device.device_info
+
+    async def async_press(self) -> None:
+        """Send the two-way order. No one-way command is known for this position."""
+        result = await self._window.async_ventilate()
+        if result is Result.REPLACED:
+            return
+        async_dispatcher_send(self.hass, self._device.signal_moved)
+        if result is not Result.SENT:
+            raise HomeAssistantError(f"Ventilation of {self._device.name}: {result.value}")

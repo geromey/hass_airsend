@@ -278,3 +278,13 @@ def test_keeps_the_rounds_done_before_an_error(monkeypatch) -> None:
         monkeypatch.setattr(FakeDuo, "_noise_due", due)
         delay = measure(duo, rounds=3)
     assert len(delay.rounds) == 1 and "no reception" in delay.error
+
+
+def test_ventilation(duo) -> None:
+    """Order accepted by a real VELUX window, which went to 93 % of closure."""
+    body = move.ventilation_request(HUB, MOTOR)
+    assert body[9:].hex() == "0163d8030000"
+    attempt = move.ventilate(duo.address, KEY, HUB, MOTOR, CHANNEL, SECRET)
+    assert attempt.outcome is Outcome.ACKNOWLEDGED
+    assert duo.sent[0] == body
+    assert read(duo) == Position(93, None)

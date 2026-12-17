@@ -32,6 +32,19 @@
     "button": {
       "intermediate_position": {
         "name": "Position intermédiaire"
+      },
+      "ventilation": {
+        "name": "Aération"
+      }
+    },
+    "binary_sensor": {
+      "rain": {
+        "name": "Pluie"
+      }
+    },
+    "sensor": {
+      "motor_name": {
+        "name": "Nom du moteur"
       }
     }
   },
@@ -74,7 +87,7 @@
     },
     "progress": {
       "prepare": "Vérification de la radio, puis demande à **{name}** d'accepter un nouveau contrôleur. Regardez le volet : il devrait bouger brièvement.",
-      "pair": "Recherche du moteur de **{name}** et envoi de la clé. Cela prend environ une minute. N'utilisez pas les volets."
+      "pair": "Recherche du moteur de **{name}** et envoi de la clé. Cela peut prendre deux minutes. N'utilisez pas les volets."
     },
     "error": {
       "not_watching": "Confirmez que vous voyez le volet."

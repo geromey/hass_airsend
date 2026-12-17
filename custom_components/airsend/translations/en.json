@@ -32,6 +32,19 @@
     "button": {
       "intermediate_position": {
         "name": "Intermediate position"
+      },
+      "ventilation": {
+        "name": "Ventilation"
+      }
+    },
+    "binary_sensor": {
+      "rain": {
+        "name": "Rain"
+      }
+    },
+    "sensor": {
+      "motor_name": {
+        "name": "Motor name"
       }
     }
   },
@@ -74,7 +87,7 @@
     },
     "progress": {
       "prepare": "Checking the radio, then asking **{name}** to accept a new controller. Watch the cover: it should move briefly.",
-      "pair": "Looking for the motor of **{name}** and giving it the key. This takes about a minute. Do not use the covers."
+      "pair": "Looking for the motor of **{name}** and giving it the key. This can take two minutes. Do not use the covers."
     },
     "error": {
       "not_watching": "Confirm that you can see the cover."
