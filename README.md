@@ -8,7 +8,7 @@
 
 | | Official integration | This fork |
 | --- | --- | --- |
-| **Somfy IO / VELUX covers** (io-homecontrol) | Sends commands and assumes the position | Reads the **real position** from the motor, with a 0-100% slider |
+| **Somfy IO / VELUX covers** (io-homecontrol) | Sends commands and assumes the position | Reads the **real position** from the motor, with a 0-100% slider and a [Silence switch](docs/two-way-io.md#silence) when the key is available |
 | **VELUX roof windows** | Same | Also a **Rain** sensor, a **Ventilation** button, and confirmed orders |
 | **Profalux covers** | Up, stop, down | Also the **intermediate position** stored in the motor, as a button and a three-position slider |
 
@@ -20,8 +20,7 @@ and existing one-way remotes kept working on the motors tested. Needs an
 **AirSend Duo**.
 
 **Tested on two VELUX solar shutters and one VELUX roof window. No Somfy motor has
-been tested**, although the protocol is the same. Orders sent to the window from
-Home Assistant have only been tested with a simulated box and motor.
+been tested**, although the protocol is the same. Silent speed was measured on one shutter. Its effect on roof windows is unknown.
 
 ### [Profalux intermediate position: how it works](docs/profalux.md)
 

@@ -28,7 +28,41 @@ async def async_setup_entry(
         device = Device(name, options, internal_url, session)
         if device.is_switch:
             entities.append(AirSendSwitch(hass, device))
+    for coordinator in hass.data[DOMAIN][entry.entry_id]["coordinators"].values():
+        if coordinator.orders:
+            entities.append(SilenceSwitch(coordinator.device, coordinator.orders))
     async_add_entities(entities)
+
+
+class SilenceSwitch(RestoreEntity, SwitchEntity):
+    """Choose the speed of future moves without sending a radio command."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "silence"
+    _attr_icon = "mdi:volume-off"
+    _attr_should_poll = False
+
+    def __init__(self, device: Device, orders) -> None:
+        self._orders = orders
+        self._attr_unique_id = f"{DOMAIN}_{device.unique_channel_name}_silence"
+        self._attr_device_info = device.device_info
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self._orders.silent = last is not None and last.state == "on"
+
+    @property
+    def is_on(self) -> bool:
+        return self._orders.silent
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._orders.silent = True
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._orders.silent = False
+        self.async_write_ha_state()
 
 
 class AirSendSwitch(RestoreEntity, SwitchEntity):

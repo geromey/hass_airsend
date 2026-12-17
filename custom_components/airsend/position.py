@@ -131,7 +131,9 @@ class PositionTracker:
         self.updated_at = dt_util.utcnow()
         self.stale = False
         reached = status.target is not None and abs(status.target - status.closed) < 1
-        if self._settle and not reached and previous != self.position:
+        # A solar shutter can keep reporting the starting position throughout
+        # a slow move, while already reporting a different target.
+        if self._settle and not reached and (status.target is not None or previous != self.position):
             self._settle -= 1
             return SETTLE_DELAY
         self._settle = 0

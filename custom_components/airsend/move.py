@@ -1,7 +1,6 @@
 """Two-way movement of one paired motor, through an AirSend Duo.
 
-Only roof windows use it, see window.py. Other covers are still moved by the
-one-way command.
+Roof windows and shutters in silent mode use it, see window.py.
 
 A solar motor sends a challenge, then rests again before the box can answer:
 the box alone needs about 57 ms, see ``measure_delay``. The challenge remains
@@ -81,12 +80,15 @@ class Attempt:
     refusals: tuple[int | None, ...] = ()  # code of each refusal, None without code
 
 
-def movement_request(hub: bytes, motor: bytes, opening: int) -> bytes:
+def movement_request(hub: bytes, motor: bytes, opening: int, *, silent: bool = False) -> bytes:
     """Build the order to reach a position, in percent of opening."""
     if not isinstance(opening, int) or not 0 <= opening <= 100:
         raise Io2wError("invalid position")
     target = ((100 - opening) * 512).to_bytes(2, "big")
-    return pairing._frame(0x40, 0x20, motor, hub, 0x00, b"\x01\x63" + target + b"\x80\xd8\x06\0")
+    speed = 0x05 if silent else 0x06
+    return pairing._frame(
+        0x40, 0x20, motor, hub, 0x00, b"\x01\x63" + target + bytes((0x80, 0xD8, speed, 0))
+    )
 
 
 def ventilation_request(hub: bytes, motor: bytes) -> bytes:
@@ -111,6 +113,7 @@ def proves_movement(opening: int, before: Position, first: Position, second: Pos
 def move(
     address, key: bytes, hub: bytes, motor: bytes, channel: tuple[int, int],
     system_key: bytes, opening: int, stop=None, wake: float = io2w.WAKE,
+    *, silent: bool = False,
 ) -> Attempt:
     """Send one order and answer the challenge of the motor, once.
 
@@ -118,7 +121,7 @@ def move(
     have accepted it. So is an order refused for a passing reason, with a new
     challenge. ``stop`` is ignored from a challenge to the answer to its proof.
     """
-    body = movement_request(hub, motor, opening)
+    body = movement_request(hub, motor, opening, silent=silent)
     return _order(address, key, hub, motor, channel, system_key, body, stop, wake)
 
 

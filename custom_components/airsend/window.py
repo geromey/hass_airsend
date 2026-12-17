@@ -1,4 +1,4 @@
-"""Roof windows paired in two-way mode with this Home Assistant.
+"""Two-way orders and roof window features.
 
 A window accepts two-way orders and tells, by the lowest closure that it accepts,
 whether its rain sensor is wet. The motor gives its type once, which is kept: an
@@ -54,7 +54,7 @@ IDENTIFY_RETRY = 10 * 60
 class Result(Enum):
     """What became of a two-way order."""
 
-    SENT = "sent"              # Acknowledged by the window.
+    SENT = "sent"              # Acknowledged, or confirmed by a motor reading.
     UNCONFIRMED = "unconfirmed"  # It may or may not have been executed.
     NOT_SENT = "not_sent"      # Not heard by the window.
     REFUSED = "refused"
@@ -130,29 +130,85 @@ class RainCoordinator(DataUpdateCoordinator[bool | None]):
         return self.data if self.last_update_success else None
 
 
-class Window:
-    """Two-way orders of one window."""
+class MotorOrders:
+    """Serialize orders for one motor, including a stop during a move."""
 
-    def __init__(self, hass: HomeAssistant, device: Device, link: Link, known: dict) -> None:
-        self._hass = hass
-        self._device = device
+    def __init__(self, device: Device, link: Link) -> None:
         self._link = link
         self._name = device.name
         self._orders = 0
         self._current: threading.Event | None = None
-        self.motor_name: str | None = known["name"]
-        self.refusal: int | None = None  # code of the last refusal
-        self.rain: RainCoordinator | None = None
-        if known["type"][1] == _RAIN_SENSOR:
-            self.rain = RainCoordinator(hass, device, link)
+        self.refusal: int | None = None
+        self.silent = False
+
+    def cancel(self) -> None:
+        """Invalidate any pending order or check, including before a one-way command."""
+        self._orders += 1
+        if self._current:
+            self._current.set()
 
     async def async_move(self, opening: int) -> Result:
         """Go to an opening, in percent."""
-        return await self._order(move.move, opening)
+        silent = self.silent
+        result = await self._order(move.move, opening, silent=silent)
+        if not silent or result is not Result.UNCONFIRMED:
+            return result
+        # A solar shutter can miss the acknowledgement while already moving.
+        # Check its target once. Never send another movement to find out.
+        orders = self._orders
+        try:
+            status = await self._link.position()
+        except io2w.Io2wError:
+            return Result.REPLACED if orders != self._orders else result
+        if orders != self._orders:
+            return Result.REPLACED
+        closure = status.target if status.target is not None else status.closed
+        if closure is not None and abs(closure - (100 - opening)) < 0.5:
+            _LOGGER.info("Silent move of '%s' confirmed by a motor reading", self._name)
+            return Result.SENT
+        return result
 
     async def async_stop(self) -> Result:
-        """Stop where the window is."""
+        """Stop where the motor is."""
         return await self._order(move.halt, duration=HALT_TIME)
+
+    async def _order(self, function, *args, **kwargs) -> Result:
+        """Send one order. It replaces the previous one if it is still being sent."""
+        self.cancel()
+        stop = self._current = threading.Event()
+        try:
+            attempt = await self._link.order(function, *args, stop=stop, **kwargs)
+            result = _RESULTS[attempt.outcome]
+            if attempt.refusals:
+                self.refusal = attempt.refusals[-1]
+                _LOGGER.warning(
+                    "'%s' refused a two-way order, code %s. Final result: %s", self._name,
+                    ", ".join(map(refusal_code, attempt.refusals)), result.value,
+                )
+        except io2w.Interrupted:
+            result = Result.REPLACED
+        except io2w.Io2wError as err:
+            _LOGGER.warning("Two-way order to '%s': %s", self._name, err)
+            result = Result.UNCONFIRMED
+        finally:
+            if self._current is stop:
+                self._current = None
+        if stop.is_set() and result is not Result.SENT:
+            return Result.REPLACED
+        return result
+
+
+class Window(MotorOrders):
+    """Two-way orders and sensors specific to roof windows."""
+
+    def __init__(self, hass: HomeAssistant, device: Device, link: Link, known: dict) -> None:
+        super().__init__(device, link)
+        self._hass = hass
+        self._device = device
+        self.motor_name: str | None = known["name"]
+        self.rain: RainCoordinator | None = None
+        if known["type"][1] == _RAIN_SENSOR:
+            self.rain = RainCoordinator(hass, device, link)
 
     async def async_ventilate(self) -> Result:
         """Go to the ventilation position of the window.
@@ -190,33 +246,6 @@ class Window:
             previous = closed
         return Result.REPLACED if self._orders != orders else result
 
-    async def _order(self, function, *args, **kwargs) -> Result:
-        """Send one order. It replaces the previous one if it is still being sent."""
-        if self._current:
-            self._current.set()
-        self._orders += 1
-        stop = self._current = threading.Event()
-        try:
-            attempt = await self._link.order(function, *args, stop=stop, **kwargs)
-            result = _RESULTS[attempt.outcome]
-            if attempt.refusals:
-                self.refusal = attempt.refusals[-1]
-                _LOGGER.warning(
-                    "'%s' refused a two-way order, code %s. Final result: %s", self._name,
-                    ", ".join(map(refusal_code, attempt.refusals)), result.value,
-                )
-        except io2w.Interrupted:
-            result = Result.REPLACED
-        except io2w.Io2wError as err:
-            _LOGGER.warning("Two-way order to '%s': %s", self._name, err)
-            result = Result.UNCONFIRMED
-        finally:
-            if self._current is stop:
-                self._current = None
-        if stop.is_set() and result is not Result.SENT:
-            return Result.REPLACED
-        return result
-
 
 class _KnownMotors:
     """What the motors said about themselves, to ask them only once."""
@@ -241,23 +270,44 @@ def is_window(kind) -> bool:
     return bool(kind) and kind[0] == Kind.WINDOW.value
 
 
-async def async_setup_windows(hass: HomeAssistant, entry: ConfigEntry, two_way, coordinators) -> None:
-    """Find the windows among the covers whose two-way key is known."""
+async def async_setup_motors(hass: HomeAssistant, entry: ConfigEntry, two_way, coordinators) -> None:
+    """Enable two-way orders for identified windows and shutters with a key."""
     motors = _KnownMotors(hass)
     await motors.async_load()
+    shutter_keys = await Store(hass, 1, f"{DOMAIN}.shutter_keys", private=True).async_load() or {}
     for coordinator in coordinators.values():
         device = coordinator.device
-        if (key := two_way.system_key(device.position_config)) is None:
+        config = device.position_config
+        if not isinstance(config, dict):
             continue
         try:
+            key = two_way.system_key(config)
+            if key is None:
+                # A separately paired shutter can have its own controller.
+                # Never use that key for a different motor or for pairing.
+                pair = f"{config.get('controller')}:{config.get('motor')}".lower()
+                if not isinstance(shutter_keys, dict) or pair not in shutter_keys:
+                    continue
+                try:
+                    key = bytes.fromhex(shutter_keys[pair])
+                    if len(key) != 16:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    _LOGGER.error("Invalid two-way shutter key for '%s'", device.name)
+                    continue
+                coordinator.orders = MotorOrders(device, Link(device, key))
+                continue
             link = Link(device, key)
             if (known := motors.get(link.motor)) is None:
                 _identify_later(hass, entry, motors, device, link, IDENTIFY_DELAY, TRIES)
             elif is_window(known["type"]):
                 coordinator.window = Window(hass, device, link, known)
+                coordinator.orders = coordinator.window
                 device.set_product(
                     link.config.get("manufacturer"), MODELS.get(known["type"][1], "Roof window")
                 )
+            elif known["type"] and known["type"][0] == Kind.SHUTTER.value:
+                coordinator.orders = MotorOrders(device, link)
         except io2w.Io2wError as err:
             _LOGGER.error("Two-way link of '%s' not used: %s", device.name, err)
 
@@ -281,7 +331,7 @@ def _identify_later(hass, entry, motors, device, link, delay: float, rounds: int
             _LOGGER.info("Type of '%s' not read: %s", device.name, err)
         else:
             await motors.async_set(link.motor, kind, name)
-            if is_window(kind):
+            if kind and kind[0] in (Kind.SHUTTER.value, Kind.WINDOW.value):
                 hass.config_entries.async_schedule_reload(entry.entry_id)
             return
         if left:

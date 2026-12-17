@@ -28,6 +28,8 @@ COVER = {
 }
 COVER_ID, RAIN_ID = "cover.mezzanine", "binary_sensor.mezzanine_rain"
 BUTTON_ID, NAME_ID = "button.mezzanine_ventilation", "sensor.mezzanine_motor_name"
+SILENCE_ID = "switch.mezzanine_silence"
+SHUTTER = {"type": [2, 0], "name": None}
 WINDOW = {"type": [4, 1], "name": "Window operator"}
 WINDOW_TYPE = bytes.fromhex("00000000000000000002010103000300")
 DRY, WET = bytes(7), b"\0\xba" + bytes(5)
@@ -141,7 +143,7 @@ async def test_entities_and_device(hass, setup, motor) -> None:
     await setup()
     registry = er.async_get(hass)
     assert {e.unique_id for e in registry.entities.values()} == {
-        "airsend_85196_cover", "airsend_85196_rain",
+        "airsend_85196_cover", "airsend_85196_rain", "airsend_85196_silence",
         "airsend_85196_ventilation", "airsend_85196_motor_name",
     }
     assert len({e.device_id for e in registry.entities.values()}) == 1
@@ -176,7 +178,8 @@ async def test_other_covers_stay_one_way(
     """A shutter, a motor of unknown type, and a motor that holds another key."""
     await setup(known, controller=controller)
     await clock(window.IDENTIFY_DELAY + 1)
-    assert len(er.async_get(hass).entities) == 1
+    assert bool(hass.states.get(SILENCE_ID)) == (known == SHUTTER)
+    assert len(er.async_get(hass).entities) == (2 if known == SHUTTER else 1)
     assert motor.asked == 0
     await _call(hass, "open_cover")
     await _call(hass, "stop_cover")
@@ -459,3 +462,129 @@ async def test_silent_motor_is_asked_again_later(hass, setup, duo, clock, hass_s
     assert "airsend.motors" not in hass_storage
     asked = sum(body[8] == info.TYPE for body in duo.sent)
     assert asked == window.TRIES ** 2
+
+
+@pytest.mark.parametrize("kind", [WINDOW, SHUTTER])
+async def test_silence_speed_and_stop(hass, setup, duo, addon, kind):
+    await setup(kind)
+    assert hass.states.get(SILENCE_ID).state == "off"
+    await _call(hass, "turn_on", SILENCE_ID)
+    assert hass.states.get(SILENCE_ID).state == "on"
+    assert not duo.sent and not addon["payloads"]
+    await _call(hass, "open_cover")
+    await _call(hass, "set_cover_position", position=50)
+    await _call(hass, "close_cover")
+    await _call(hass, "stop_cover")
+    commands = [frame for frame in duo.sent if frame[8] == 0]
+    assert [frame[11:13].hex() for frame in commands] == ["0000", "6400", "c800", "d200"]
+    assert all(frame[13:] == bytes.fromhex("80d80500") for frame in commands[:3])
+    assert not addon["payloads"]
+    await _call(hass, "turn_off", SILENCE_ID)
+    await _call(hass, "open_cover")
+    if kind == WINDOW:
+        assert duo.sent[-2][13:] == bytes.fromhex("80d80600")
+    else:
+        assert addon["payloads"][0]["thingnotes"]["notes"] == [NOTES["open_cover"]]
+
+
+@pytest.mark.parametrize("kind", [WINDOW, SHUTTER])
+async def test_silence_no_fast_fallback_except_stop(hass, setup, motor, addon, kind):
+    await setup(kind)
+    await _call(hass, "turn_on", SILENCE_ID)
+    motor.outcomes = [Outcome.UNACKNOWLEDGED, REFUSED, Outcome.SILENT]
+    with pytest.raises(HomeAssistantError, match="not confirmed"):
+        await _call(hass, "close_cover")
+    assert hass.states.get(COVER_ID).attributes["position_stale"]
+    with pytest.raises(HomeAssistantError, match="code E3"):
+        await _call(hass, "open_cover")
+    await _call(hass, "stop_cover")
+    assert [p["thingnotes"]["notes"] for p in addon["payloads"]] == [[NOTES["stop_cover"]]]
+
+
+@pytest.mark.parametrize("match", ["both", "controller", "motor", "invalid"])
+async def test_separate_shutter_key(hass, setup, motor, hass_storage, match):
+    controller = "910204" if match == "motor" else HUB.hex()
+    address = "123456" if match == "controller" else MOTOR.hex()
+    key = "invalid" if match == "invalid" else SECRET.hex()
+    hass_storage["airsend.shutter_keys"] = {
+        "version": 1, "minor_version": 1, "key": "airsend.shutter_keys",
+        "data": {f"{controller}:{address}": key},
+    }
+    await setup(None, controller=bytes.fromhex("910205"))
+    assert hass.states.get(BUTTON_ID) is None
+    if match != "both":
+        assert hass.states.get(SILENCE_ID) is None
+        return
+    await _call(hass, "turn_on", SILENCE_ID)
+    await _call(hass, "open_cover")
+    assert motor.orders == [("move", 100)]
+
+
+async def test_silence_survives_reload_without_moving(hass, setup, motor, addon):
+    entry = await setup(SHUTTER)
+    await _call(hass, "turn_on", SILENCE_ID)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(SILENCE_ID).state == "on"
+    assert not motor.orders and not addon["payloads"]
+
+
+@pytest.mark.parametrize("kind", [SHUTTER, WINDOW])
+async def test_silent_move_lost_ack_checks_target_without_resending(hass, setup, duo, addon, kind):
+    """The shutter reports its old position but already has the requested target."""
+    await setup(kind)
+    await _call(hass, "turn_on", SILENCE_ID)
+    motor = duo.motors[0]
+    motor.behaviour = "unheard"
+    motor.positions = [0]
+    await _call(hass, "set_cover_position", position=50)
+    assert [frame[8] for frame in duo.sent] == [0x00, 0x3D, 0x03]
+    assert motor.target == 0x6400
+    assert hass.states.get(COVER_ID).attributes.get("current_position") != 50
+    assert not addon["payloads"]
+
+
+@pytest.mark.parametrize("target,closed,accepted", [
+    (50, 0, True), (None, 50, True), (25, 50, False), (None, 25, False), (None, None, False),
+])
+async def test_silent_move_checks_the_requested_target(
+    hass, setup, motor, addon, monkeypatch, target, closed, accepted
+):
+    await setup(SHUTTER)
+    await _call(hass, "turn_on", SILENCE_ID)
+    motor.outcomes = [Outcome.UNACKNOWLEDGED]
+    monkeypatch.setattr(io2w, "read_position", lambda *_: io2w.Position(closed, target))
+    if accepted:
+        await _call(hass, "set_cover_position", position=50)
+    else:
+        with pytest.raises(HomeAssistantError, match="not confirmed"):
+            await _call(hass, "set_cover_position", position=50)
+    assert motor.orders == [("move", 50)]
+    assert not addon["payloads"]
+
+
+async def test_stop_preempts_silent_move_check(hass, setup, motor, addon, monkeypatch):
+    started = threading.Event()
+
+    def read(*args):
+        started.set()
+        assert wait_for_stop(args[-1])
+        raise io2w.Interrupted("stop")
+
+    def wait_for_stop(stop):
+        for _ in range(500):
+            if stop.is_set():
+                return True
+            threading.Event().wait(0.01)
+        return False
+
+    await setup(SHUTTER)
+    await _call(hass, "turn_on", SILENCE_ID)
+    motor.outcomes = [Outcome.UNACKNOWLEDGED]
+    monkeypatch.setattr(io2w, "read_position", read)
+    moving = asyncio.create_task(_call(hass, "set_cover_position", position=50))
+    assert await asyncio.to_thread(started.wait, 5)
+    await _call(hass, "stop_cover")
+    await moving
+    assert motor.orders == [("move", 50), ("halt",)]
+    assert not addon["payloads"]

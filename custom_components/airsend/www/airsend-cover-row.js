@@ -135,18 +135,21 @@ function coverButtons(dialog) {
   );
 }
 
-// Dialog of a roof window: one line of positions, from open to closed, each with the
-// icon of its state. Stop is not a position: it gets its own line, easy to touch.
-const WINDOW_ICONS = { open: "airsend:window-open", close: "airsend:window-closed" };
-const HALF = 50;
-const WINDOW_STYLE = `
-  :host { flex-wrap: wrap; }
+// Tracked io-homecontrol covers keep the native slider and stop action.
+const POSITION_STYLE = `
+  :host(:not([hidden])) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   [data-action="open"] { order: 1; }
   [data-airsend-half] { order: 2; }
   [data-airsend-intermediate] { order: 3; }
+  [data-airsend-gap] { order: 3; }
   [data-action="close"] { order: 4; }
-  [data-action="stop"] { order: 5; flex: 1 0 100%; max-width: none; height: 48px; }
-  [data-action="stop"] .content { flex-direction: row; }
+  [data-action="stop"] { order: 5; grid-column: span 2; }
+  [data-airsend-silence] { order: 6; grid-column: span 2; }
+  :host ha-control-button { width: 100%; max-width: none; --control-button-padding: 0; }
+  [data-action="stop"], [data-airsend-silence] { height: 48px; }
+  [data-action="stop"] .content, [data-airsend-silence] .content { flex-direction: row; }
+  [data-airsend-silence][aria-pressed="true"] { --control-button-icon-color: var(--primary-color); --control-button-background-color: var(--primary-color); }
+  [data-airsend-intermediate] span { font-size: min(12px, 3vw); }
   [data-action="open"] ha-svg-icon, [data-action="close"] ha-svg-icon { display: none; }
 `;
 
@@ -163,40 +166,104 @@ function controlButton(icon, text) {
   return button;
 }
 
-function updateWindowButtons(dialog, bar, cover, target) {
+function silenceSwitch(hass, cover) {
+  const entry = hass.entities?.[cover];
+  if (!entry?.device_id || entry.platform !== "airsend") return undefined;
+  return Object.values(hass.entities).find((entity) =>
+    entity.device_id === entry.device_id && entity.platform === "airsend" &&
+    entity.entity_id.startsWith("switch.") && entity.translation_key === "silence"
+  )?.entity_id;
+}
+
+function updatePositionButtons(dialog, bar, cover, kind) {
   const root = bar?.shadowRoot;
-  let half = root?.querySelector("[data-airsend-half]");
-  if (!target || (half && half.dataset.airsendHalf !== cover)) {
-    // Give the native buttons back, to a shutter for example.
-    root?.querySelectorAll("[data-airsend-half], [data-airsend-window]")
+  if (!root) return;
+  const favorites = bar.getRootNode?.().querySelector("ha-more-info-cover-favorite-positions");
+  if (favorites) {
+    // Hide only the default shortcuts. Keep custom favorites and the editor usable.
+    const items = favorites.shadowRoot?.querySelector("ha-more-info-favorites")?.items;
+    if (kind && !favorites.editMode && items?.join(",") === "0,25,75,100") {
+      favorites.dataset.airsendHidden = "";
+      favorites.style.display = "none";
+    } else if ("airsendHidden" in favorites.dataset) {
+      delete favorites.dataset.airsendHidden;
+      favorites.style.removeProperty("display");
+    }
+  }
+  let half = root.querySelector("[data-airsend-half]");
+  if (!kind || half?.dataset.airsendHalf !== cover || half.dataset.kind !== kind) {
+    root.querySelectorAll("[data-airsend-half], [data-airsend-position], [data-airsend-gap], [data-airsend-silence]")
       .forEach((element) => element.remove());
     half = undefined;
   }
-  if (!target) return;
+  if (!kind) return;
+
+  function active(button) {
+    return !button.disabled && button.isConnected && coverButtons(dialog) === bar &&
+      bar.stateObj?.entity_id === cover && bar.mode === "position" && available(dialog.hass, cover);
+  }
+
+  function positionButton(icon, position) {
+    const button = controlButton(`airsend:${kind}-${icon}`, `${position}%`);
+    button.label = `${position}%`;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (active(button)) {
+        dialog.hass.callService("cover", "set_cover_position", { entity_id: cover, position });
+      }
+    });
+    return button;
+  }
+
   if (!half) {
     const style = document.createElement("style");
-    style.dataset.airsendWindow = "";
-    style.textContent = WINDOW_STYLE;
-    half = controlButton("airsend:window-partial", `${HALF}%`);
+    style.dataset.airsendPosition = "";
+    style.textContent = POSITION_STYLE;
+    half = positionButton("partial", 50);
     half.dataset.airsendHalf = cover;
-    half.label = `${HALF}%`;
-    half.addEventListener("click", (event) => {
-      event.stopPropagation();
-      const current = dialog.hass;
-      if (half.disabled || !half.isConnected || coverButtons(dialog) !== bar ||
-          bar.stateObj?.entity_id !== cover || bar.mode !== "position" ||
-          !available(current, cover)) return;
-      current.callService("cover", "set_cover_position", { entity_id: cover, position: HALF });
-    });
+    half.dataset.kind = kind;
     root.append(style, half);
+    if (kind === "shutter") {
+      // A shutter has no known native ventilation command.
+      const gap = positionButton("ventilation", 7);
+      gap.dataset.airsendGap = "";
+      root.append(gap);
+    }
+    const silence = controlButton("", "");
+    silence.dataset.airsendSilence = "";
+    silence.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const hass = dialog.hass;
+      const target = silenceSwitch(hass, cover);
+      const state = hass.states[target]?.state;
+      if (!active(silence) || !target || target !== silence.dataset.airsendSilence ||
+          !["on", "off"].includes(state)) return;
+      hass.callService("switch", state === "on" ? "turn_off" : "turn_on", { entity_id: target });
+    });
+    root.append(silence);
   }
-  half.disabled = !available(dialog.hass, cover);
-  for (const [action, name] of Object.entries(WINDOW_ICONS)) {
+  const hass = dialog.hass;
+  half.disabled = !available(hass, cover);
+  const gap = root.querySelector("[data-airsend-gap]");
+  if (gap) gap.disabled = half.disabled;
+  const silence = root.querySelector("[data-airsend-silence]");
+  const target = silenceSwitch(hass, cover);
+  const state = hass.states[target]?.state;
+  const on = state === "on";
+  const known = on || state === "off";
+  silence.dataset.airsendSilence = target || "";
+  silence.disabled = half.disabled || !known;
+  silence.label = known ? `Silence ${on ? "On" : "Off"}` : "Silence unavailable";
+  silence.setAttribute("aria-pressed", String(on));
+  silence.querySelector("span").textContent = known ? silence.label : "Silence —";
+  silence.querySelector("ha-icon").icon = on ? "mdi:volume-off" : "mdi:volume-medium";
+
+  for (const [action, suffix] of [["open", "open"], ["close", "closed"]]) {
     const content = root.querySelector(`[data-action="${action}"] .content`);
-    if (!content || content.querySelector("[data-airsend-window]")) continue;
+    if (!content || content.querySelector("[data-airsend-position]")) continue;
     const icon = document.createElement("ha-icon");
-    icon.dataset.airsendWindow = "";
-    icon.icon = name;
+    icon.dataset.airsendPosition = "";
+    icon.icon = `airsend:${kind}-${suffix}`;
     content.prepend(icon);
   }
 }
@@ -211,7 +278,11 @@ function updateIntermediate(dialog) {
   const key = target && hass.entities[target].translation_key;
   // A window reports its position: its native slider is right.
   updatePresetSlider(dialog, bar, cover, key === PRESET_KEY && target);
-  updateWindowButtons(dialog, bar, cover, key === "ventilation" && target);
+  const attrs = bar?.stateObj?.attributes;
+  const shutter = stop && bar.mode === "position" && !target &&
+    hass.entities?.[cover]?.platform === "airsend" && attrs?.position_stale !== undefined &&
+    (!attrs.device_class || attrs.device_class === "shutter");
+  updatePositionButtons(dialog, bar, cover, key === "ventilation" ? "window" : shutter ? "shutter" : null);
   let button = root?.querySelector("[data-airsend-intermediate]");
   if (!target) {
     button?.remove();

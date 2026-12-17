@@ -134,7 +134,7 @@ function dialog(hass, state) {
   };
 }
 
-const added = (root) => root.querySelectorAll("[data-airsend-half], [data-airsend-window]");
+const added = (root) => root.querySelectorAll("[data-airsend-half], [data-airsend-position]");
 
 test("a window has its positions in order, then stop", () => {
   const { cover, state, hass } = home("ventilation", "Ventilation", "mdi:air-filter");
@@ -197,4 +197,73 @@ test("the icons are given to Home Assistant", async () => {
   const paths = await Promise.all(names.map(async (name) => (await getIcon(name)).path));
   assert.equal(new Set(paths).size, 8);
   for (const path of paths) assert.match(path, /^M[-\d .A-Za-z]+Z$/);
+});
+
+test("tracked shutter uses shutter icons and percentage commands, even while moving", () => {
+  const { cover, state, hass } = home("none");
+  const commands = [];
+  hass.callService = (domain, service, data) => commands.push([domain, service, data.entity_id, data.position]);
+  state.attributes.position_stale = false;
+  const { root, draw, press, bar } = dialog(hass, state);
+  draw();
+  state.state = "opening";
+  state.attributes.position_stale = true;
+  draw();
+  const selectors = ['data-action="open"', "data-airsend-half", "data-airsend-gap", 'data-action="close"'];
+  assert.deepEqual(selectors.flatMap((s) => root.querySelectorAll(`[${s}] ha-icon`).map((i) => i.icon)),
+    ["airsend:shutter-open", "airsend:shutter-partial", "airsend:shutter-ventilation", "airsend:shutter-closed"]);
+  const gap = root.querySelector("[data-airsend-gap]");
+  press(root.querySelector("[data-airsend-half]"));
+  press(gap);
+  bar.stateObj = { entity_id: "cover.another" };
+  press(gap);
+  draw();
+  assert.equal(root.querySelector("[data-airsend-silence]"), null);
+  assert.deepEqual(commands, [
+    ["cover", "set_cover_position", cover, 50], ["cover", "set_cover_position", cover, 7],
+  ]);
+});
+
+for (const key of ["ventilation", "none"]) {
+  test(`${key}: Silence only changes the switch of this cover`, () => {
+    const { cover, state, hass, calls } = home(key);
+    state.attributes.position_stale = false;
+    const { root, draw, press, bar } = dialog(hass, state);
+    const id = "switch.renamed";
+    hass.entities[id] = { ...hass.entities[cover], entity_id: id, translation_key: "silence", device_id: "other" };
+    hass.states[id] = { state: "off" };
+    draw();
+    const button = root.querySelector("[data-airsend-silence]");
+    assert.equal(button.disabled, true);
+    press(button);
+    hass.entities[id].device_id = "mezzanine";
+    draw();
+    assert.equal(button.label, "Silence Off");
+    press(button);
+    hass.states[id].state = "on";
+    draw();
+    assert.equal(button.label, "Silence On");
+    assert.equal(button.querySelector("ha-icon").icon, "mdi:volume-off");
+    press(button);
+    hass.states[id].state = "unavailable";
+    press(button);
+    draw();
+    assert.equal(button.disabled, true);
+    hass.states[id].state = "on";
+    draw();
+    bar.stateObj = { entity_id: "cover.another" };
+    press(button);
+    assert.deepEqual(calls, [["switch", "turn_on", id], ["switch", "turn_off", id]]);
+  });
+}
+
+test("untracked and non-AirSend covers keep the standard controls", () => {
+  const { cover, state, hass } = home("none");
+  const { root, draw } = dialog(hass, state);
+  draw();
+  assert.equal(added(root).length, 0);
+  state.attributes.position_stale = false;
+  hass.entities[cover].platform = "other";
+  draw();
+  assert.equal(added(root).length, 0);
 });

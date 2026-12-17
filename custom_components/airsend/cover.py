@@ -244,26 +244,37 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     async def _send(self, note: dict, moving: str | None = None, order=None) -> bool:
         """Send a command and update availability accordingly.
 
-        A two-way window first gets ``order``, and ``note`` only if it did not
-        confirm it. Both ask for the same thing, so receiving them both is harmless.
+        Only normal-speed commands and Stop can fall back to a one-way note.
         """
-        if self._tracker and (window := self.coordinator.window):
-            result = await order(window)
+        motor = self.coordinator.orders
+        silent = bool(motor and motor.silent)
+        if self._tracker and motor and (self.coordinator.window or silent):
+            result = await order(motor)
             if result is Result.REPLACED:
                 return False
             if result in (Result.SENT, Result.REFUSED):
                 self._tracker.command_sent(moving if result is Result.SENT else None)
                 self.async_write_ha_state()
                 if result is Result.REFUSED:
-                    code = refusal_code(window.refusal)
+                    code = refusal_code(motor.refusal)
                     raise HomeAssistantError(
                         f"{self._device.name} refused the command (code {code})"
                     )
                 return True
+            if silent and note["value"] != "STOP":
+                # One-way movement would silently switch back to normal speed.
+                self._tracker.command_sent(None)
+                self.async_write_ha_state()
+                reason = "was not sent" if result is Result.NOT_SENT else "was not confirmed"
+                raise HomeAssistantError(
+                    f"Silent move of {self._device.name} {reason}. Check the position."
+                )
             _LOGGER.warning(
                 "Two-way order to '%s' %s, using the one-way command",
                 self._device.name, result.value,
             )
+        elif motor:
+            motor.cancel()
         # The addon overwrites the state of the entity that sent the command with
         # an assumed one. Preserve motor readings and Profalux preset commands.
         managed = self._tracker or self._device.has_intermediate_position

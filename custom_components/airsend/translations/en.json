@@ -29,6 +29,11 @@
     }
   },
   "entity": {
+    "switch": {
+      "silence": {
+        "name": "Silence"
+      }
+    },
     "button": {
       "intermediate_position": {
         "name": "Intermediate position"

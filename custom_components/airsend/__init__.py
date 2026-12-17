@@ -27,7 +27,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     from .coordinator import AirSendCoordinator
     from .device import Device
     from .two_way import TwoWayStore
-    from .window import async_setup_windows
+    from .window import async_setup_motors
 
     hass.data.setdefault(DOMAIN, {})
     session = async_get_clientsession(hass)
@@ -56,7 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         device = Device(name, two_way.with_position(options), internal_url, session)
         coordinator = AirSendCoordinator(hass, device)
         coordinators[name] = coordinator
-    await async_setup_windows(hass, entry, two_way, coordinators)
+    await async_setup_motors(hass, entry, two_way, coordinators)
 
     hass.data[DOMAIN][entry.entry_id] = {
         "entry": {

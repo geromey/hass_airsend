@@ -32,8 +32,9 @@ flowchart LR
 
 | | Sent in | Confirmation |
 | --- | --- | --- |
-| Shutter: open, close, stop, position | One-way, by the addon | The position is read afterwards |
-| Roof window: open, close, stop, position | Two-way, then one-way if it is not confirmed | By the motor, and the position is read afterwards |
+| Shutter: open, close, stop, position | One-way by default | The position is read afterwards |
+| Roof window: open, close, stop, position | Two-way, with one-way fallback at normal speed | By the motor, and the position is read afterwards |
+| Silent movement | Two-way only | The position is read afterwards |
 | Roof window: ventilation | Two-way only | By the motor |
 | Position, rain, type and name | Two-way only | Not a command |
 
@@ -42,7 +43,7 @@ flowchart LR
    tested.
 2. **A question**, such as the position. The integration wakes the motor up, sends
    the request and waits for the answer. The motors tested do not ask for the key.
-3. **An order**, for windows. The motor answers with a challenge, and the
+3. **An order**, for windows and shutters in silent mode. The motor answers with a challenge, and the
    integration proves that it holds the key. The motor then confirms the order.
 
 ## What it does to your devices
@@ -72,6 +73,7 @@ flowchart LR
 | File | Content |
 | --- | --- |
 | `.storage/airsend.two_way` | Address and **secret key** of this controller, addresses of the paired motors |
+| `.storage/airsend.shutter_keys` | Optional **secret keys** for shutters paired by another controller |
 | `.storage/airsend.motors` | Type and name given by each motor |
 
 * These files are not encrypted, and are part of the backups. Someone who has the
@@ -92,7 +94,7 @@ flowchart LR
 Covers with two-way position tracking get a position slider automatically.
 Open the cover details to choose an opening from 0% (closed) to 100% (open).
 The slider sends a one-way `LEVEL` command, except for
-[roof windows](#roof-windows). The displayed position comes
+[roof windows](#roof-windows) and [silent moves](#silence). The displayed position comes
 from the motor over the two-way link. For example, a VELUX solar shutter
 accepted a 62% opening and reported 38% closure at rest. Other motors may
 report their position without accepting an absolute target.
@@ -163,6 +165,32 @@ devices:
   and Home Assistant must reach it on UDP port 33863 without address translation.
 * `invert` does not apply to the position reported by the motor.
 
+## Silence
+
+A tracked shutter has four shortcuts above **Stop** and **Silence**. **Open**,
+**50%**, **7%** and **Close** use the shutter icons. The 7% shortcut requests
+a small opening. Whether it leaves gaps between the slats depends on the shutter.
+The stock 0/25/75/100% row is hidden outside the editor. Other favorite lists remain visible.
+
+* **Silence** is a per-cover switch. It starts off and Home Assistant restores
+  the last setting after restart. Changing it sends no radio command.
+* When on, the next open, close or position request from Home Assistant uses
+  two-way slow speed, including requests from automations. On one VELUX solar
+  shutter, full travel took about 90 seconds instead of 45. There is no speed
+  feedback. Other motors, including windows, may ignore or refuse the request.
+* If the acknowledgement is lost, Home Assistant reads the motor once. A matching
+  target confirms the request, even if the shutter is still moving. If the motor
+  gives no target, its position must already match. Otherwise the integration
+  reports an error and schedules a position check. It never repeats the movement
+  at normal speed. **Stop** still has a one-way
+  fallback. The window's native **Ventilation** command has no speed setting.
+* A two-way key is required. The dialog shows **Silence —** when the switch is
+  unavailable. Position readings alone do not enable it. For an independently
+  paired shutter, the optional private Home Assistant store
+  `.storage/airsend.shutter_keys` (version 1) maps each lowercase
+  `controller:motor` address pair to its 16-byte key in hexadecimal.
+  The integration only reads this store. It never uses these keys for pairing.
+
 ## Roof windows
 
 A roof window that holds the two-way key **of this Home Assistant** gets more than
@@ -180,9 +208,7 @@ of the integration.
 
 The cover details keep the native slider and show one line of positions, from open to
 closed, each with the [icon of its state](../README.md#icons-of-the-covers): **Open**,
-**50%**, **Ventilation** and **Close**. **Stop** is on its own line below. Home Assistant
-adds its favorite positions under them, 0, 25, 75 and 100% by default. They can be edited
-or removed from the menu of the same dialog.
+**50%**, **Ventilation** and **Close**. **Stop** and [**Silence**](#silence) share the next line.
 
 The [dashboard row](profalux.md#optional-show-it-on-the-same-line-as-the-cover) shows the
 Ventilation button between **Stop** and **Close**.
@@ -190,8 +216,8 @@ Ventilation button between **Stop** and **Close**.
 The device details show `Roof window with rain sensor`, or `Roof window` without
 a rain sensor.
 
-* If the window does not confirm a two-way order, the same command is sent in
-  one-way mode.
+* At normal speed, if the window does not confirm a movement, the integration
+  retries in one-way mode. The same applies to Stop at either speed.
 * The Ventilation button has no one-way fallback. An unconfirmed order is sent once
   more. Home Assistant then reads the position, for up to about a minute, and shows an
   error only if the window did not reach its ventilation position.
@@ -209,7 +235,7 @@ a rain sensor.
   Rain is deduced from a limit of 89% or more. Only dry weather has been observed
   on the tested window.
 * A window paired with the key of another tool keeps its one-way commands and its
-  position only. So do shutters.
+  position only.
 * These orders were tested on one VELUX window. From Home Assistant, it also opened,
   closed, reached positions and went to ventilation. The position, the rain (in dry
   weather), the type and the name were read on this window. The one-way fallback has

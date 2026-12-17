@@ -294,3 +294,17 @@ async def test_addon_cannot_overwrite_the_position(hass, addon, motor, clock) ->
     await _call(hass, "open_cover")
     uid = hashlib.sha256(ENTITY.encode()).hexdigest()[:12]
     assert addon["payloads"][-1]["thingnotes"]["uid"] != f"0x{uid}"
+
+
+async def test_slow_shutter_repeats_old_position_until_arrival(hass, addon, motor, clock):
+    motor.results = [(100, 100)] + [(100, 0)] * 8 + [(0, 0)]
+    await _setup(hass)
+    await clock(11)
+    await _call(hass, "open_cover")
+    for _ in range(8):
+        await clock(11)
+        assert hass.states.get(ENTITY).attributes["current_position"] == 0
+        assert hass.states.get(ENTITY).state == "opening"
+    await clock(11)
+    assert hass.states.get(ENTITY).attributes["current_position"] == 100
+    assert hass.states.get(ENTITY).state == "open"

@@ -33,6 +33,9 @@ type on one shutter and one window, and for the rain limit on the window.
 
 "In Home Assistant" tells what the integration uses today. Roof windows holding
 the key of this Home Assistant use 2W first, then 1W if the order is not confirmed.
+The table shows normal operation. With [Silence](two-way-io.md#silence) enabled,
+both shutters and windows use 2W for movement (speed byte `05` instead of `06`).
+Only Stop retains the 1W fallback in this mode.
 
 | Command | 1W | 2W | In Home Assistant |
 | --- | --- | --- | --- |
@@ -41,7 +44,7 @@ the key of this Home Assistant use 2W first, then 1W if the order is not confirm
 | **Go to a position** | `LEVEL`, 0 (closed) to 100 (open) | Move to 0-100% | 1W, windows 2W |
 | **Stop** | `STOP` | Stop order | 1W, windows 2W |
 | **Ventilation position of a window** | None known | Tested on one window | Windows |
-| **Slow, silent move** | None known | Tested on one shutter, no function for it yet | No |
+| **Slow, silent move** | None known | Measured on one shutter | Silence switch |
 | **Read the position and the target** | Not possible | Position request | 2W |
 | **Read the name, product number and type** | Not possible | Tested on one shutter and one window | Type of each motor, name of the windows |
 | **Read the rain limit of a window** | Not possible | Tested on one window, in dry weather | Windows |
@@ -172,8 +175,8 @@ an order.
 
 ## Proposed algorithm for the stop button
 
-**Only partly implemented, for windows:** a 2W stop for 5 s at most, then a 1W stop,
-then position readings until it is stable, without the single retry. For shutters,
+**Partly implemented for windows and shutters with Silence on.** a 2W stop for 5 s at most, then a 1W stop,
+then position readings until it is stable, without the single retry. For shutters with Silence off,
 Home Assistant sends a 1W stop, then reads the position.
 
 ![STOP button: 2W stop first, 1W stop as a fallback, then two position readings](../img/somfy-io-stop.png)
