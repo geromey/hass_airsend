@@ -43,7 +43,7 @@ function fixture() {
   };
   const bar = { stateObj: state, mode: "position", getRootNode: () => root };
   const update = runInNewContext(source + "\ncoverButtons = () => bar; updatePresetSlider", {
-    bar, HTMLElement: class {}, document: { createElement: element },
+    bar, window: {}, HTMLElement: class {}, document: { createElement: element },
     customElements: { get: () => true, whenDefined: () => new Promise(() => {}) },
   });
   const draw = () => update({ hass }, bar, cover, button);

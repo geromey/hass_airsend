@@ -129,6 +129,7 @@ class Device:
 
         # Two-way io-homecontrol addresses, to read the real position
         self._position = options.get("position")
+        self._device_class = options.get("device_class")
         self._manufacturer = "AirSend"
         self._model = RTYPE_LABELS.get(self._rtype, "AirSend")
 
@@ -249,6 +250,11 @@ class Device:
         """Describe the product that the motor belongs to."""
         self._manufacturer = str(manufacturer) if manufacturer else "AirSend"
         self._model = model
+
+    @property
+    def device_class(self) -> str | None:
+        """Return the kind of cover given in the options, if any."""
+        return self._device_class
 
     @property
     def signal_moved(self) -> str:

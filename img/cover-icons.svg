@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 160" width="768" height="320" font-family="sans-serif" font-size="9" text-anchor="middle" fill="#2196f3">
+<title>Icons of shutters and roof windows</title>
+<path transform="translate(24 6) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z"/><text x="48" y="68" fill="#777">shutter-open</text>
+<path transform="translate(24 86) scale(2)" d="M10 3H23L14 10H1ZM9.63 5L5.77 8h8.6L18.23 5ZM7.28 10H9.48L6 19H14.6L21 3H23L16 21H3Z"/><text x="48" y="148" fill="#777">window-open</text>
+<path transform="translate(120 6) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6Z"/><text x="144" y="68" fill="#777">shutter-partial</text>
+<path transform="translate(120 86) scale(2)" d="M10 3H23L14 14H1ZM10.56 5L4.84 12h8.6L19.16 5ZM5.72 14H7.92L6 19H14.6L21 3H23L16 21H3Z"/><text x="144" y="148" fill="#777">window-partial</text>
+<path transform="translate(216 6) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6Z"/><text x="240" y="68" fill="#777">shutter-ventilation</text>
+<path transform="translate(216 86) scale(2)" d="M10 3H23L15 17H2ZM11.06 5L5.34 15h8.6L19.66 5ZM4.56 17H6.76L6 19H14.6L21 3H23L16 21H3ZM1 3C3 1 4 5 7 2V4C4 7 3 3 1 5ZM1 7C3 5 4 9 6 6V8C4 11 3 7 1 9Z"/><text x="240" y="148" fill="#777">window-ventilation</text>
+<path transform="translate(312 6) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6ZM6 19h12v1H6Z"/><text x="336" y="68" fill="#777">shutter-closed</text>
+<path transform="translate(312 86) scale(2)" d="M10 3H23L16 21H3ZM11.4 5L6 19H14.6L20 5ZM13 8h2l-3 4h-2ZM16 9h2l-5 6h-2Z"/><text x="336" y="148" fill="#777">window-closed</text>
+</svg>

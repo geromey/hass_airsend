@@ -8,6 +8,32 @@
  * a Profalux cover, or ventilation of a roof window.
  * Optional: "intermediate" (another button) and "intermediate_name" (label).
  */
+
+// Icons of the covers, used by Home Assistant as "airsend:shutter-open".
+const ICONS = {
+  "shutter-open":
+    "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z",
+  "shutter-partial":
+    "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6Z",
+  "shutter-ventilation":
+    "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6Z",
+  "shutter-closed":
+    "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6ZM6 19h12v1H6Z",
+  "window-open":
+    "M10 3H23L14 10H1ZM9.63 5L5.77 8h8.6L18.23 5ZM7.28 10H9.48L6 19H14.6L21 3H23L16 21H3Z",
+  "window-partial":
+    "M10 3H23L14 14H1ZM10.56 5L4.84 12h8.6L19.16 5ZM5.72 14H7.92L6 19H14.6L21 3H23L16 21H3Z",
+  "window-ventilation":
+    "M10 3H23L15 17H2ZM11.06 5L5.34 15h8.6L19.66 5ZM4.56 17H6.76L6 19H14.6L21 3H23L16 21H3ZM1 3C3 1 4 5 7 2V4C4 7 3 3 1 5ZM1 7C3 5 4 9 6 6V8C4 11 3 7 1 9Z",
+  "window-closed":
+    "M10 3H23L16 21H3ZM11.4 5L6 19H14.6L20 5ZM13 8h2l-3 4h-2ZM16 9h2l-5 6h-2Z",
+};
+window.customIcons = window.customIcons || {};
+window.customIcons.airsend = {
+  getIcon: async (name) => ({ path: ICONS[name], viewBox: "0 0 24 24" }),
+  getIconList: async () => Object.keys(ICONS).map((name) => ({ name })),
+};
+
 const UNAVAILABLE = "unavailable";
 const PRESET_KEY = "intermediate_position";
 // Buttons added to the controls, with the label of the cover dialog.

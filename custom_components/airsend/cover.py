@@ -2,7 +2,11 @@
 import logging
 from typing import Any
 
-from homeassistant.components.cover import CoverEntity, CoverEntityFeature
+from homeassistant.components.cover import (
+    CoverDeviceClass,
+    CoverEntity,
+    CoverEntityFeature,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -14,12 +18,15 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
 from .coordinator import AirSendCoordinator
-from .device import TransferResult
+from .device import CHANNEL_IO, CHANNEL_PROFALUX, TransferResult
 from .io2w import Io2wError
 from .position import PositionTracker
 from .window import Result
 
 _LOGGER = logging.getLogger(DOMAIN)
+
+# Highest opening shown as ventilation, in percent.
+VENTILATION = 7
 
 
 async def async_setup_entry(
@@ -49,6 +56,11 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         self._closed = None
         if coordinator.device.is_cover_with_position:
             self._attr_current_cover_position = 50
+        if (device_class := self._device.device_class) is not None:
+            try:
+                self._attr_device_class = CoverDeviceClass(device_class)
+            except ValueError:
+                _LOGGER.error("Unknown device_class of '%s': %s", self._device.name, device_class)
         self._last_command: str | None = None
         self._tracker: PositionTracker | None = None
         if self._device.position_config is not None:
@@ -130,6 +142,35 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     @property
     def is_closing(self) -> bool | None:
         return self._tracker.moving == "closing" if self._tracker else None
+
+    @property
+    def icon(self) -> str | None:
+        """Return an icon of the dashboard script, or None for the usual one.
+
+        Arrows remain while the cover moves. Other kinds of covers keep their icon.
+        """
+        if self.entity_id is None:  # Read by Home Assistant before the entity is added
+            return None
+        kind = self.device_class
+        if self.coordinator.window:
+            kind = CoverDeviceClass.WINDOW
+        elif kind is None and self._device.channel.get("id") in (CHANNEL_PROFALUX, CHANNEL_IO):
+            kind = CoverDeviceClass.SHUTTER
+        if kind not in (CoverDeviceClass.SHUTTER, CoverDeviceClass.WINDOW):
+            return None
+        closed, position = self.is_closed, self.current_cover_position
+        if closed is None or self.is_opening or self.is_closing:
+            return None
+        if closed:
+            state = "closed"
+        elif self._device.has_intermediate_position:
+            # No position: after a stop, the motor can be anywhere
+            state = "partial" if self._last_command in ("favorite", "stop") else "open"
+        elif position is None or position == 100:
+            state = "open"
+        else:
+            state = "ventilation" if position <= VENTILATION else "partial"
+        return f"airsend:{kind.value}-{state}"
 
     @property
     def device_info(self) -> DeviceInfo:

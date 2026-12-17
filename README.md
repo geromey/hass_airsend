@@ -169,7 +169,28 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 | `bind` | Channel ID to bind for incoming RF messages |
 | `refresh` | Poll interval in seconds (default: 300). Covers also use it to re-check reachability, and retry every 30 s while the bridge looks down so entities recover on their own |
 | `invert` | Give possibility to reverse command UP/DOWN as DOWN/UP |
+| `device_class` | Kind of cover, such as `shutter`, `window` or `awning`. Covers that use Profalux or io-homecontrol get [shutter icons](#icons-of-the-covers) without it |
 | `position` | Read the real position of a [two-way io-homecontrol cover](docs/two-way-io.md#addresses-in-airsendyaml) |
+
+## Icons of the covers
+
+Shutters and roof windows have an icon for each state:
+
+![Open, partly open, ventilation and closed, for a shutter and a roof window](img/cover-icons.svg)
+
+* With a [two-way position](docs/two-way-io.md), the icon follows the motor: closed at
+  0%, ventilation up to 7%, partly open up to 99%, then open.
+* Profalux covers follow the last command. The favorite position and **Stop** show the
+  partly open icon.
+* Other covers are only open or closed.
+
+Profalux and io-homecontrol covers get the shutter icons, and two-way roof windows the
+window icons. For another window, add `device_class: window` in `airsend.yaml`. Any
+other `device_class` keeps the icon of Home Assistant, and so does an icon chosen in
+the settings of the entity.
+
+The icons are in the script loaded in the dashboards. An application that does not load
+it, such as a mobile widget, may show no icon.
 
 ## One conversation at a time
 

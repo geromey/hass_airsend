@@ -40,7 +40,7 @@ function home(key, name, icon) {
 
 function load(extra, context = {}) {
   return runInNewContext(source + extra, {
-    ...context, HTMLElement: Element, document: { createElement: (tag) => new Element(tag) },
+    ...context, window: {}, HTMLElement: Element, document: { createElement: (tag) => new Element(tag) },
     customElements: { get: () => undefined, define() {}, whenDefined: () => new Promise(() => {}) },
   });
 }
@@ -86,3 +86,17 @@ for (const [key, name, icon, label, presets] of CASES) {
     assert.deepEqual(calls, [["button", "press", button]]);
   });
 }
+
+test("the icons are given to Home Assistant", async () => {
+  const window = {};
+  runInNewContext(source, {
+    window, HTMLElement: Element,
+    customElements: { get: () => true, whenDefined: () => new Promise(() => {}) },
+  });
+  const { getIcon, getIconList } = window.customIcons.airsend;
+  const names = (await getIconList()).map((icon) => icon.name);
+  assert.equal(names.length, 8);
+  const paths = await Promise.all(names.map(async (name) => (await getIcon(name)).path));
+  assert.equal(new Set(paths).size, 8);
+  for (const path of paths) assert.match(path, /^M[-\d .A-Za-z]+Z$/);
+});
