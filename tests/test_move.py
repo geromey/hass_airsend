@@ -1,5 +1,6 @@
 """Tests for the experimental two-way movement, against a simulated box and motor."""
 import threading
+import time
 
 import pytest
 
@@ -83,9 +84,11 @@ def test_moves_whatever_the_order_of_the_packets(duo, event_first) -> None:
     """The challenge may arrive before or after the answer of the box."""
     duo.event_first = event_first
     before = read(duo)
+    started = time.monotonic()
     attempt = order(duo)
     assert attempt.outcome is Outcome.ACKNOWLEDGED
     assert attempt.codes == ("00w:3c", "3dw:04")
+    assert started + io2w.WAKE * 2 <= attempt.timing.proof_sent_at <= time.monotonic()
     assert duo.transmissions == 3  # reading, order, proof
     assert commands(duo) == [0x03, 0x00, 0x3D]
     assert move.proves_movement(62, before, read(duo), read(duo))

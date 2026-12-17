@@ -109,6 +109,9 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 
 ## Real position of io-homecontrol covers
 
+See [Somfy IO commands](docs/somfy-io.md) for every command, what was tested and
+the planned stop button.
+
 AirSendWebService only sends one-way io-homecontrol commands, so Home Assistant
 has to assume where a cover is. Once the motor is also paired in two-way mode
 through the AirSend Duo, the integration asks the motor for its real position.

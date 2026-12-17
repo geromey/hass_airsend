@@ -50,13 +50,14 @@ class Outcome(Enum):
 
 @dataclass(frozen=True)
 class Timing:
-    """Milliseconds seen by the host. They do not date anything on air."""
+    """Host durations in ms and a monotonic timestamp. Neither dates events on air."""
 
     command_answer: float | None = None  # command sent to answer of the box
     challenge: float | None = None       # command sent to event of the challenge
     queued: float | None = None          # event waiting for the answer of the box
     computing: float | None = None       # from there to the proof being sent
     proof_answer: float | None = None    # proof request sent to answer of the box
+    proof_sent_at: float | None = None   # monotonic seconds, when loading the proof
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,7 @@ def move(
             frame = exchange.ask(0x3D, io2w.encode(answer, PROOF), WAIT, wake)
         attempt = Attempt(
             _outcome(frame, challenge is not None),
-            _timing(session.trace[mark:split], session.trace[split:]),
+            _timing(session.trace[mark:split], session.trace[split:], wake),
             tuple(exchange.steps),
         )
         _LOGGER.info("Two-way movement: %s %s", attempt.outcome.value, " ".join(attempt.codes))
@@ -210,7 +211,8 @@ def _outcome(frame: bytes | None, challenged: bool) -> Outcome:
     return Outcome.UNACKNOWLEDGED if challenged else Outcome.SILENT
 
 
-def _timing(order: list[tuple[float, str, int]], proof: list[tuple[float, str, int]]) -> Timing:
+def _timing(order: list[tuple[float, str, int]], proof: list[tuple[float, str, int]],
+            wake: float) -> Timing:
     """Split the time between the order and the answer to its challenge."""
     def times(trace, kind: str) -> list[float]:
         return [moment for moment, name, _ in trace if name == kind]
@@ -227,6 +229,7 @@ def _timing(order: list[tuple[float, str, int]], proof: list[tuple[float, str, i
     return Timing(
         ms(start, answer), ms(start, event), ms(event, ready), ms(ready, sent),
         ms(sent, times(proof, "answer")[0]),
+        times(proof, "sent")[1 if wake else 0],
     )
 
 

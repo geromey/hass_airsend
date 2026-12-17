@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1270 1525" width="1270" height="1525" font-family="system-ui, 'Segoe UI', Roboto, 'DejaVu Sans', sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Proposed algorithm for the STOP button</title>
+<desc id="d">2W STOP first, 1W STOP as a fallback, then two 2W readings to check that the cover stopped.</desc>
+<defs><marker id="2w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563a8"/></marker><marker id="1w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b4660a"/></marker><marker id="ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#23793f"/></marker><marker id="ko" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b02a2a"/></marker><marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#55606b"/></marker><marker id="q" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#55606b"/></marker></defs>
+<rect width="1270" height="1525" fill="#fff"/>
+<text x="40" y="45" text-anchor="start" font-size="24" font-weight="600" fill="#1b2530">STOP button: proposed algorithm</text>
+<text x="40" y="73" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">Cover paired in both one-way (1W) and two-way (2W) mode. Proposal, not implemented yet.</text>
+<rect x="40" y="105" width="22" height="16" rx="4" fill="#e3effd" stroke="#2563a8" stroke-width="2"/>
+<text x="72" y="118" text-anchor="start" font-size="14" font-weight="400" fill="#1b2530">2W exchange</text>
+<rect x="40" y="133" width="22" height="16" rx="4" fill="#fdeed9" stroke="#b4660a" stroke-width="2"/>
+<text x="72" y="146" text-anchor="start" font-size="14" font-weight="400" fill="#1b2530">1W command</text>
+<rect x="40" y="161" width="22" height="16" rx="4" fill="#e0f4e6" stroke="#23793f" stroke-width="2"/>
+<text x="72" y="174" text-anchor="start" font-size="14" font-weight="400" fill="#1b2530">Confirmed</text>
+<rect x="40" y="189" width="22" height="16" rx="4" fill="#fce4e4" stroke="#b02a2a" stroke-width="2"/>
+<text x="72" y="202" text-anchor="start" font-size="14" font-weight="400" fill="#1b2530">To report</text>
+<polyline points="520,152 520,178" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="520,242 520,283" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="520,373 520,413" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<text x="530" y="397" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">yes</text>
+<polyline points="650,328 980,328 980,498" fill="none" stroke="#b4660a" stroke-width="2" marker-end="url(#1w)"/>
+<text x="660" y="321" text-anchor="start" font-size="14" font-weight="400" fill="#b4660a">no</text>
+<polyline points="660,445 890,445 890,498" fill="none" stroke="#b4660a" stroke-width="2" marker-end="url(#1w)"/>
+<text x="670" y="438" text-anchor="start" font-size="14" font-weight="400" fill="#b4660a">no answer from box *</text>
+<polyline points="520,477 520,520" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="520,610 520,658" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<text x="530" y="637" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">yes</text>
+<polyline points="390,565 330,565 330,445 378,445" fill="none" stroke="#2563a8" stroke-width="2" marker-end="url(#2w)"/>
+<text x="320" y="500" text-anchor="end" font-size="14" font-weight="400" fill="#2563a8">no:</text>
+<text x="320" y="520" text-anchor="end" font-size="14" font-weight="400" fill="#2563a8">repeat the order</text>
+<polyline points="650,565 828,565" fill="none" stroke="#b4660a" stroke-width="2" marker-end="url(#1w)"/>
+<text x="660" y="558" text-anchor="start" font-size="14" font-weight="400" fill="#b4660a">5 s elapsed</text>
+<polyline points="520,722 520,765" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="520,855 520,898" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<text x="530" y="881" text-anchor="start" font-size="14" font-weight="400" fill="#23793f">yes</text>
+<polyline points="390,810 330,810 330,690 378,690" fill="none" stroke="#2563a8" stroke-width="2" marker-end="url(#2w)"/>
+<text x="320" y="745" text-anchor="end" font-size="14" font-weight="400" fill="#2563a8">no:</text>
+<text x="320" y="765" text-anchor="end" font-size="14" font-weight="400" fill="#2563a8">repeat the proof</text>
+<polyline points="650,810 770,810 770,590 828,590" fill="none" stroke="#b4660a" stroke-width="2" marker-end="url(#1w)"/>
+<text x="660" y="835" text-anchor="start" font-size="14" font-weight="400" fill="#b4660a">refused or 5 s elapsed</text>
+<polyline points="520,962 520,1013" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="980,632 980,1050 692,1050" fill="none" stroke="#b4660a" stroke-width="2" marker-end="url(#1w)"/>
+<polyline points="520,1087 520,1135" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<polyline points="520,1245 520,1318" fill="none" stroke="#23793f" stroke-width="2" marker-end="url(#ok)"/>
+<text x="530" y="1271" text-anchor="start" font-size="14" font-weight="400" fill="#23793f">yes: same position twice,</text>
+<text x="530" y="1291" text-anchor="start" font-size="14" font-weight="400" fill="#23793f">target unknown or reached</text>
+<polyline points="380,1190 150,1190 150,1318" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<text x="370" y="1183" text-anchor="end" font-size="14" font-weight="400" fill="#55606b">no answer</text>
+<polyline points="660,1190 868,1190" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<text x="670" y="1183" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">no, still moving</text>
+<polyline points="980,1235 980,1318" fill="none" stroke="#b02a2a" stroke-width="2" marker-end="url(#ko)"/>
+<text x="990" y="1281" text-anchor="start" font-size="14" font-weight="400" fill="#b02a2a">yes</text>
+<polyline points="1090,1190 1230,1190 1230,262 522,262" fill="none" stroke="#55606b" stroke-width="2" marker-end="url(#n)"/>
+<text x="1100" y="1183" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">no</text>
+<text x="1220" y="685" text-anchor="end" font-size="14" font-weight="400" fill="#55606b">try again</text>
+<text x="1220" y="705" text-anchor="end" font-size="14" font-weight="400" fill="#55606b">once</text>
+<text x="1220" y="725" text-anchor="end" font-size="14" font-weight="400" fill="#55606b">only</text>
+<rect x="410.0" y="104.0" width="220" height="48" rx="24" fill="#f1f3f5" stroke="#55606b" stroke-width="2"/>
+<text x="520" y="133" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">STOP pressed</text>
+<rect x="340.0" y="178.0" width="360" height="64" rx="8" fill="#f1f3f5" stroke="#55606b" stroke-width="2"/>
+<text x="520" y="205" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Cancel pending work</text>
+<text x="520" y="225" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">automatic retries and current reading</text>
+<polygon points="520,283.0 650.0,328 520,373.0 390.0,328" fill="#ffffff" stroke="#55606b" stroke-width="2"/>
+<text x="520" y="323" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">2W key</text>
+<text x="520" y="343" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">available?</text>
+<rect x="380.0" y="413.0" width="280" height="64" rx="8" fill="#e3effd" stroke="#2563a8" stroke-width="2"/>
+<text x="520" y="440" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Send STOP over 2W</text>
+<text x="520" y="460" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">timer: 5 s in total</text>
+<polygon points="520,520.0 650.0,565 520,610.0 390.0,565" fill="#ffffff" stroke="#55606b" stroke-width="2"/>
+<text x="520" y="560" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Challenge received?</text>
+<text x="520" y="580" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">order heard</text>
+<rect x="380.0" y="658.0" width="280" height="64" rx="8" fill="#e3effd" stroke="#2563a8" stroke-width="2"/>
+<text x="520" y="685" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Send the proof over 2W</text>
+<text x="520" y="705" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">computed with the key</text>
+<polygon points="520,765.0 650.0,810 520,855.0 390.0,810" fill="#ffffff" stroke="#55606b" stroke-width="2"/>
+<text x="520" y="805" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Acknowledged?</text>
+<text x="520" y="825" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">order accepted</text>
+<rect x="350.0" y="898.0" width="340" height="64" rx="8" fill="#e0f4e6" stroke="#23793f" stroke-width="2"/>
+<text x="520" y="925" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Cover considered stopped</text>
+<text x="520" y="945" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">within 2 to 5 s in our trials</text>
+<rect x="830.0" y="498.0" width="300" height="134" rx="8" fill="#fdeed9" stroke="#b4660a" stroke-width="2"/>
+<text x="980" y="540" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Send STOP over 1W</text>
+<text x="980" y="560" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">fallback</text>
+<text x="980" y="580" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">SENT = transmitted, not stopped</text>
+<text x="980" y="600" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">Send error: check anyway</text>
+<rect x="350.0" y="1013.0" width="340" height="74" rx="8" fill="#e3effd" stroke="#2563a8" stroke-width="2"/>
+<text x="520" y="1045" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Read the position twice over 2W</text>
+<text x="520" y="1065" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">after 6 s, then 10 s later</text>
+<polygon points="520,1135.0 660.0,1190 520,1245.0 380.0,1190" fill="#ffffff" stroke="#55606b" stroke-width="2"/>
+<text x="520" y="1195" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Cover at rest?</text>
+<polygon points="980,1145.0 1090.0,1190 980,1235.0 870.0,1190" fill="#ffffff" stroke="#55606b" stroke-width="2"/>
+<text x="980" y="1195" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Already retried?</text>
+<rect x="370.0" y="1320.0" width="300" height="64" rx="32" fill="#e0f4e6" stroke="#23793f" stroke-width="2"/>
+<text x="520" y="1347" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Show the real position</text>
+<text x="520" y="1367" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">Done</text>
+<rect x="20.0" y="1320.0" width="260" height="64" rx="32" fill="#fce4e4" stroke="#b02a2a" stroke-width="2"/>
+<text x="150" y="1347" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Position not confirmed</text>
+<text x="150" y="1367" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">read again 60 s later</text>
+<rect x="830.0" y="1320.0" width="300" height="64" rx="32" fill="#fce4e4" stroke="#b02a2a" stroke-width="2"/>
+<text x="980" y="1347" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2530">Report: stop not confirmed</text>
+<text x="980" y="1367" text-anchor="middle" font-size="14" font-weight="400" fill="#1b2530">do not insist</text>
+<text x="40" y="1430" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">* At any point of the 2W exchange, switch to the 1W STOP if the box stops answering.</text>
+<text x="40" y="1454" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">A new command (open, close, position) cancels the rest of this program, including the retry.</text>
+<text x="40" y="1478" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">The 5 s limit is not confirmed. The 1W fallback and the retry have not been tested.</text>
+<text x="40" y="1502" text-anchor="start" font-size="14" font-weight="400" fill="#55606b">Other motors, such as Somfy: a STOP received at rest may start a move to the favorite position. Check first.</text>
+</svg>
