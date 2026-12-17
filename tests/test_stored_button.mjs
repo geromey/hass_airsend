@@ -89,7 +89,7 @@ for (const [key, name, icon, label, presets] of CASES) {
     const buttons = row.children[0].children[0].children;
     assert.deepEqual(buttons.map((b) => b.children[0].icon), presets ?
       ["airsend:shutter-open", "mdi:stop", "airsend:shutter-partial", "airsend:shutter-closed"] :
-      ["mdi:arrow-up", "mdi:stop", icon, "mdi:arrow-down"]);
+      ["airsend:window-open", "mdi:stop", "airsend:window-ventilation", "airsend:window-closed"]);
     assert.equal(buttons[2].title, name);
     for (const control of buttons) control.dispatchEvent(new Event("click"));
     assert.deepEqual(calls, [
@@ -345,3 +345,40 @@ test("an explicit button uses Profalux icons only when identified as an AirSend 
   assert.deepEqual(icons(), ["mdi:arrow-up", "mdi:stop", "mdi:star", "mdi:arrow-down"]);
   assert.deepEqual(calls, []);
 });
+
+for (const key of ["intermediate_position", "ventilation", "none"]) {
+  test(`${key}: the dashboard highlights only the matching position, never Stop`, () => {
+    const { cover, state, hass, calls } = home(key);
+    const profalux = key === "intermediate_position";
+    const row = new (load("\nAirSendCoverRow"))();
+    row.setConfig({ entity: cover });
+    const check = (expected) => {
+      row.hass = hass;
+      const buttons = row.children[0].children[0].children;
+      const blue = buttons.filter(b => b.children[0].style.color === "var(--primary-color)");
+      assert.deepEqual(blue.map(b => b.children[0].icon), expected ? [expected] : []);
+      assert.deepEqual(buttons.filter(b => b["aria-current"] === "true"), blue);
+    };
+    const shape = key === "ventilation" ? "window" : "shutter";
+    for (const [command, value, suffix] of [
+      ["open", 100, "open"], ["close", 0, "closed"], ["stop", 35, null],
+      ["favorite", 50, profalux ? "partial" : null],
+      [undefined, 7, key === "ventilation" ? "ventilation" : null],
+    ]) {
+      state.state = value === 0 ? "closed" : "open";
+      state.attributes = profalux ? { last_command: command } :
+        { current_position: value, position_stale: false };
+      check(suffix && `airsend:${shape}-${suffix}`);
+    }
+    if (!profalux) {
+      state.attributes = { current_position: 100, position_stale: true };
+      check(null);
+      state.attributes.position_stale = false;
+      state.state = "closing";
+      check(null);
+    }
+    state.state = "unavailable";
+    check(null);
+    assert.deepEqual(calls, []);
+  });
+}

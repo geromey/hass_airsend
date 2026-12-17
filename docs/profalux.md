@@ -48,6 +48,8 @@ entities:
 
 The row uses the same shutter icons as the dialog for **Open**, **Favorite**
 and **Close**. **Stop** keeps its square icon between **Open** and **Favorite**.
+The row highlights the last commanded preset in the theme's primary color.
+After **Stop**, all three icons return to their normal color.
 
 The button of the same cover is found automatically. `intermediate` selects
 another button and `intermediate_name` changes the text shown on hover. For a

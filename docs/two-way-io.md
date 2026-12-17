@@ -217,7 +217,10 @@ closed, each with the [icon of its state](../README.md#icons-of-the-covers): **O
 **50%**, **Ventilation** and **Close**. **Stop** and [**Silence**](#silence) share the next line.
 
 The [dashboard row](profalux.md#optional-show-it-on-the-same-line-as-the-cover) shows the
-Ventilation button between **Stop** and **Close**.
+Ventilation button between **Stop** and **Close**. The same row can be used
+for a tracked shutter. It highlights **Open** at 100%, **Close** at 0% and
+the window's **Ventilation** at 7%. Other openings have no matching shortcut
+on the row. The slider and additional shortcuts remain in the cover details.
 
 The device details show `Roof window with rain sensor`, or `Roof window` without
 a rain sensor.

@@ -75,21 +75,24 @@ class AirSendCoverRow extends HTMLElement {
     if (this._config) this._update();
   }
 
-  _build(intermediate, profalux) {
+  _build(intermediate, kind) {
     const { entity } = this._config;
     const intermediateName =
       this._config.intermediate_name || this._hass.entities?.[intermediate]?.name;
     const controls = document.createElement("div");
     controls.style.cssText = "display:flex;flex:none;white-space:nowrap";
-    const open = profalux ? "airsend:shutter-open" : "mdi:arrow-up";
-    const favorite = profalux ? "airsend:shutter-partial" : storedIcon(this._hass, intermediate);
-    const close = profalux ? "airsend:shutter-closed" : "mdi:arrow-down";
+    const shape = kind === "profalux" ? "shutter" : kind;
+    const open = shape ? `airsend:${shape}-open` : "mdi:arrow-up";
+    const close = shape ? `airsend:${shape}-closed` : "mdi:arrow-down";
+    const preset = kind === "profalux" ? "favorite" : kind === "window" ? "ventilation" : null;
+    const icon = preset === "favorite" ? "airsend:shutter-partial" :
+      preset === "ventilation" ? "airsend:window-ventilation" : storedIcon(this._hass, intermediate);
     this._buttons = [
-      ["ui.card.cover.open_cover", "Open", open, "cover", "open_cover", entity],
-      ["ui.card.cover.stop_cover", "Stop", "mdi:stop", "cover", "stop_cover", entity],
-      [null, "Intermediate position", favorite, "button", "press", intermediate],
-      ["ui.card.cover.close_cover", "Close", close, "cover", "close_cover", entity],
-    ].filter(([, , , , , target]) => target).map(([key, fallback, icon, domain, service, target]) => {
+      ["ui.card.cover.open_cover", "Open", open, "cover", "open_cover", entity, "open"],
+      ["ui.card.cover.stop_cover", "Stop", "mdi:stop", "cover", "stop_cover", entity, null],
+      [null, "Intermediate position", icon, "button", "press", intermediate, preset],
+      ["ui.card.cover.close_cover", "Close", close, "cover", "close_cover", entity, "close"],
+    ].filter(([, , , , , target]) => target).map(([key, fallback, icon, domain, service, target, action]) => {
       const button = document.createElement("ha-icon-button");
       button.label =
         (key ? this._hass.localize(key) : intermediateName) || fallback;
@@ -102,7 +105,7 @@ class AirSendCoverRow extends HTMLElement {
         this._hass.callService(domain, service, { entity_id: target });
       });
       controls.append(button);
-      return { button, target };
+      return { button, image, target, action };
     });
     this._row = document.createElement("hui-generic-entity-row");
     this._row.setAttribute("no-secondary", "");
@@ -114,16 +117,27 @@ class AirSendCoverRow extends HTMLElement {
   _update() {
     const intermediate = this._config.intermediate ||
       findIntermediate(this._hass, this._config.entity);
+    const { entity } = this._config;
+    const state = this._hass.states[entity];
     const button = this._hass.entities?.[intermediate];
-    const profalux = button?.platform === "airsend" && button.translation_key === PRESET_KEY;
-    if (!this._row || intermediate !== this._intermediate || profalux !== this._profalux) {
+    const key = button?.platform === "airsend" && button.translation_key;
+    const tracked = this._hass.entities?.[entity]?.platform === "airsend" &&
+      state?.attributes.position_stale !== undefined;
+    const kind = key === PRESET_KEY ? "profalux" : key === "ventilation" ? "window" :
+      !intermediate && tracked ? "shutter" : null;
+    if (!this._row || intermediate !== this._intermediate || kind !== this._kind) {
       this._intermediate = intermediate;
-      this._profalux = profalux;
-      this._build(intermediate, profalux);
+      this._kind = kind;
+      this._build(intermediate, kind);
     }
     this._row.hass = this._hass;
-    for (const { button, target } of this._buttons) {
+    const current = kind && currentAction(state, kind);
+    for (const { button, image, target, action } of this._buttons) {
       button.disabled = !available(this._hass, target);
+      const selected = !button.disabled && !!action && action === current;
+      image.style.color = selected ? "var(--primary-color)" : "";
+      if (selected) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
     }
   }
 }
