@@ -9,6 +9,10 @@ valid, so the proof is sent with the same long wake-up preamble as the order.
 
 The proof is sent once and never repeated. Its acknowledgement is often missed,
 and only says that the motor accepted the order: use ``proves_movement``.
+
+A motor sometimes refuses an order, then accepts the same one a moment later. A
+refused order was not executed: it is sent again when the code of the refusal only
+concerns the exchange, see ``TRANSIENT``.
 """
 from dataclasses import dataclass, field
 from enum import Enum
@@ -29,6 +33,13 @@ WAIT = 0.6
 # A moving motor is awake and hears about one short request out of ten.
 HALT_TIME = 10.0
 _HALT_WAIT = 0.06
+
+# Codes of a refusal about the exchange itself, not about the motor: wrong proof and
+# interrupted session. Their names come from home_io_control. Other codes, such as a
+# limit set by the rain or a locked motor, must not be insisted upon.
+TRANSIENT = frozenset({0x18, 0x70})
+REFUSAL_RETRIES = 2
+REFUSAL_PAUSE = 0.5
 
 # Measurement: the radio receives noise at a known rate, which makes it a clock.
 # Register MDMCFG4 for 4.8 and 2.4 kbit/s, and bytes per second. The buffer is
@@ -67,6 +78,7 @@ class Attempt:
     outcome: Outcome
     timing: Timing = field(default_factory=Timing)
     codes: tuple[str, ...] = ()
+    refusals: tuple[int | None, ...] = ()  # code of each refusal, None without code
 
 
 def movement_request(hub: bytes, motor: bytes, opening: int) -> bytes:
@@ -103,7 +115,8 @@ def move(
     """Send one order and answer the challenge of the motor, once.
 
     An order without challenge is sent again: without proof, the motor cannot
-    have accepted it. ``stop`` is ignored once the motor gave a challenge.
+    have accepted it. So is an order refused for a passing reason, with a new
+    challenge. ``stop`` is ignored from a challenge to the answer to its proof.
     """
     body = movement_request(hub, motor, opening)
     return _order(address, key, hub, motor, channel, system_key, body, stop, wake)
@@ -127,21 +140,27 @@ def _order(address, key, hub, motor, channel, system_key, body, stop, wake) -> A
         profile = bytearray(io2w._profile(word, READ, COMMAND))  # 24 bytes of preamble
         io2w._install(session, bytes(profile), READ, io2w._on_event(READ, PROOF))
         exchange = pairing._Exchange(session, hub, motor, READ, COMMAND)
-        for _ in range(io2w.ATTEMPTS):
-            io2w._check(stop)
-            exchange.rest()
-            mark = len(session.trace)
-            frame = exchange.ask(0x00, command, WAIT, io2w.WAKE)
-            split = len(session.trace)
-            if frame is not None:
+        refusals = []
+        while True:
+            for _ in range(io2w.ATTEMPTS):
+                io2w._check(stop)
+                exchange.rest()
+                mark = len(session.trace)
+                frame = exchange.ask(0x00, command, WAIT, io2w.WAKE)
+                split = len(session.trace)
+                if frame is not None:
+                    break
+            if (challenge := pairing._challenge(frame)) is not None:
+                answer = pairing.proof(hub, motor, system_key, body, challenge)
+                frame = exchange.ask(0x3D, io2w.encode(answer, PROOF), WAIT, wake)
+            if not _try_again(frame, refusals):
                 break
-        if (challenge := pairing._challenge(frame)) is not None:
-            answer = pairing.proof(hub, motor, system_key, body, challenge)
-            frame = exchange.ask(0x3D, io2w.encode(answer, PROOF), WAIT, wake)
+            time.sleep(REFUSAL_PAUSE)
         attempt = Attempt(
             _outcome(frame, challenge is not None),
             _timing(session.trace[mark:split], session.trace[split:], wake),
             tuple(exchange.steps),
+            tuple(refusals),
         )
         _LOGGER.info("Two-way movement: %s %s", attempt.outcome.value, " ".join(attempt.codes))
         return attempt
@@ -172,6 +191,7 @@ def halt(
                       io2w._on_event(READ, COMMAND))
         deadline = time.monotonic() + duration
         burst, command, codes, challenged = order, 0x00, [], False
+        refusals = []
         while time.monotonic() < deadline:
             io2w._check(stop)
             frame = _fire(session, hub, motor, burst)
@@ -180,11 +200,16 @@ def halt(
                 # The motor may give another challenge, which replaces the first.
                 proof = pairing.proof(hub, motor, system_key, body, challenge)
                 burst, command, challenged = _burst(io2w.encode(proof, PROOF)), 0x3D, True
+            elif _try_again(frame, refusals):
+                burst, command, challenged = order, 0x00, False
+                time.sleep(REFUSAL_PAUSE)
             elif frame and frame[8] in (0x04, 0xFE):
                 break
         else:
             frame = None
-        attempt = Attempt(_outcome(frame, challenged), codes=tuple(codes))
+        attempt = Attempt(
+            _outcome(frame, challenged), codes=tuple(codes), refusals=tuple(refusals)
+        )
         _LOGGER.info("Two-way stop: %s after %d requests", attempt.outcome.value, len(codes))
         return attempt
 
@@ -219,6 +244,14 @@ def _fire(session, hub: bytes, motor: bytes, burst: bytes) -> bytes | None:
         ):
             return frame
     return None
+
+
+def _try_again(frame: bytes | None, refusals: list[int | None]) -> bool:
+    """Note a refusal. Return whether the same order may be sent again."""
+    if not frame or frame[8] != 0xFE:
+        return False
+    refusals.append(frame[9] if len(frame) > 9 else None)
+    return refusals[-1] in TRANSIENT and len(refusals) <= REFUSAL_RETRIES
 
 
 def _outcome(frame: bytes | None, challenged: bool) -> Outcome:

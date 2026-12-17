@@ -288,3 +288,60 @@ def test_ventilation(duo) -> None:
     assert attempt.outcome is Outcome.ACKNOWLEDGED
     assert duo.sent[0] == body
     assert read(duo) == Position(93, None)
+
+
+# --- Refusals -------------------------------------------------------------
+
+
+@pytest.fixture
+def no_pause(monkeypatch):
+    monkeypatch.setattr(move, "REFUSAL_PAUSE", 0)
+
+
+@pytest.mark.parametrize("codes", [[0x70], [0x18, 0x70]])
+def test_a_passing_refusal_is_tried_again(duo, no_pause, codes) -> None:
+    """Seen on the real window: refused, then accepted a few seconds later."""
+    duo.motors[0].refusals = list(codes)
+    attempt = order(duo)
+    assert attempt.outcome is Outcome.ACKNOWLEDGED
+    assert attempt.refusals == tuple(codes)
+    assert commands(duo) == [0x00, 0x3D] * (len(codes) + 1)
+    assert duo.motors[0].closed == WANTED
+
+
+def test_gives_up_after_three_refusals(duo, no_pause) -> None:
+    duo.motors[0].refusals = [0x70] * 9
+    attempt = order(duo)
+    assert attempt.outcome is Outcome.REFUSED
+    assert attempt.refusals == (0x70,) * 3
+    assert commands(duo) == [0x00, 0x3D] * 3
+    assert duo.motors[0].closed == OPEN
+
+
+@pytest.mark.parametrize("code", [0x08, 0x38, 0xE3, 0x00])
+@pytest.mark.parametrize("function", ["order", "halt"])
+def test_other_refusals_are_final(duo, code, function) -> None:
+    """Rain, a locked motor or an unknown code."""
+    duo.motors[0].refusals = [code]
+    attempt = order(duo) if function == "order" else halt(duo)
+    assert attempt.outcome is Outcome.REFUSED
+    assert attempt.refusals == (code,)
+    assert commands(duo) == [0x00, 0x3D]
+
+
+def test_a_stop_is_tried_again_after_a_passing_refusal(duo, no_pause) -> None:
+    duo.motors[0].refusals = [0x70]
+    attempt = halt(duo)
+    assert attempt.outcome is Outcome.ACKNOWLEDGED
+    assert attempt.codes == ("00:3c", "3d:fe", "00:3c", "3d:04")
+    assert read(duo) == Position(19, None)
+
+
+def test_a_command_interrupts_after_a_refusal(duo, monkeypatch) -> None:
+    stop = threading.Event()
+    duo.motors[0].refusals = [0x70] * 9
+    monkeypatch.setattr(move.time, "sleep", lambda delay: stop.set() if delay == 0.5 else None)
+    with pytest.raises(io2w.Interrupted):
+        order(duo, stop=stop)
+    assert commands(duo) == [0x00, 0x3D]
+    assert duo.motors[0].closed == OPEN

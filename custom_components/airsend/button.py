@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.const import CONF_INTERNAL_URL
 
 from . import DOMAIN
-from .window import Result, Window
+from .window import Result, Window, refusal_code
 
 
 async def async_setup_entry(
@@ -121,10 +121,10 @@ class AirSendVentilationButton(ButtonEntity):
         self._attr_device_info = device.device_info
 
     async def async_press(self) -> None:
-        """Send the two-way order. No one-way command is known for this position."""
+        """Send the two-way order."""
         result = await self._window.async_ventilate()
-        if result is Result.REPLACED:
-            return
-        async_dispatcher_send(self.hass, self._device.signal_moved)
-        if result is not Result.SENT:
+        if result is Result.REFUSED:
+            code = refusal_code(self._window.refusal)
+            raise HomeAssistantError(f"{self._device.name} refused the command (code {code})")
+        if result not in (Result.SENT, Result.REPLACED):
             raise HomeAssistantError(f"Ventilation of {self._device.name}: {result.value}")

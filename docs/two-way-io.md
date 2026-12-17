@@ -186,8 +186,16 @@ The device details show `Roof window with rain sensor`, or `Roof window` without
 a rain sensor.
 
 * If the window does not confirm a two-way order, the same command is sent in
-  one-way mode. If it **refuses** the order, nothing else is sent and Home Assistant
-  shows an error. The Ventilation button has no one-way fallback.
+  one-way mode.
+* The Ventilation button has no one-way fallback. An unconfirmed order is sent once
+  more. Home Assistant then reads the position, for up to about a minute, and shows an
+  error only if the window did not reach its ventilation position.
+* If the window **refuses** an order, it did not move. The order is sent again, twice
+  at most, for two codes that concern the exchange only: `18` (wrong proof) and `70`
+  (interrupted session). Any other refusal, such as rain or a locked motor, is final:
+  nothing else is sent and Home Assistant shows an error with the code. The log keeps
+  the code of every refusal. The names of the codes come from
+  [Home IO Control](https://github.com/laberning/home_io_control/blob/c3dcc201398647d15812308aded63024e0e033c9/components/home_io_control/proto_constants.h#L490).
 * The integration never sends the order that opens a window in spite of the rain.
 * **Rain** is read every 5 minutes, or every `rain_interval` seconds (60 at least).
   It can therefore be late: do not rely on it to protect your home. It is
@@ -197,7 +205,10 @@ a rain sensor.
   on the tested window.
 * A window paired with the key of another tool keeps its one-way commands and its
   position only. So do shutters.
-* These orders were tested on one VELUX window with a separate script. In Home
-  Assistant, the position, the rain (in dry weather), the type and the name were read
-  on this window. Orders sent from the entities, and the one-way fallback, have only
-  been tested with a simulated box and motor.
+* These orders were tested on one VELUX window. From Home Assistant, it also opened,
+  closed, reached positions and went to ventilation. The position, the rain (in dry
+  weather), the type and the name were read on this window. The one-way fallback has
+  only been tested with a simulated box and motor.
+* On that window, three orders out of eleven were refused, and the same orders worked
+  less than a minute later. The code was not recorded at that time, so trying again
+  after a refusal has only been tested with the simulated motor.

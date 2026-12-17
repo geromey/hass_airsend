@@ -58,6 +58,7 @@ class FakeMotor:
         # Answers to the information requests. Other ones are refused as unknown.
         self.info: dict[int, bytes] = {}
         self.guarded = False  # ask for the key before giving information
+        self.refusals: list[int] = []  # codes given to the next proofs of an order
 
     def _answer(self, command: int, data: bytes = b"") -> list[bytes]:
         head = bytes([0x80 | 8 + len(data), 0]) + self._hub + self.source
@@ -129,6 +130,8 @@ class FakeMotor:
     def _move(self, body: bytes) -> list[bytes]:
         """Execute the order if its proof is right and early enough."""
         self.waits.append(time.monotonic() - self._asked - self.air)
+        if self.refusals:
+            return self._answer(0xFE, bytes([self.refusals.pop(0)]))
         good = pairing.proof(self._hub, self.source, self.key, self._previous, self._challenge)
         if body != good or self.waits[-1] > self.window:
             return []

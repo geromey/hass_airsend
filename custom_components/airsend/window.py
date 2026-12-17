@@ -4,6 +4,7 @@ A window accepts two-way orders and tells, by the lowest closure that it accepts
 whether its rain sensor is wet. The motor gives its type once, which is kept: an
 integration that does not know it yet treats the window like a shutter.
 """
+import asyncio
 from datetime import timedelta
 from enum import Enum
 import logging
@@ -40,6 +41,12 @@ TRIES = 3
 # A moving window acknowledged its stop within 2.3 s. Then try one-way.
 HALT_TIME = 5.0
 
+# Closure of the ventilation position, in percent: read on the tested window, and the
+# limit that another VELUX window keeps in the rain. A full travel takes 27 s.
+VENTILATION = 93
+CHECKS = 12
+CHECK_DELAY = 3
+
 IDENTIFY_DELAY = 40
 IDENTIFY_RETRY = 10 * 60
 
@@ -60,6 +67,11 @@ _RESULTS = {
     move.Outcome.SILENT: Result.NOT_SENT,
     move.Outcome.REFUSED: Result.REFUSED,
 }
+
+
+def refusal_code(code: int | None) -> str:
+    """Return the code of a refusal as in the documentation."""
+    return "missing" if code is None else f"{code:02X}"
 
 
 async def _ask(link: Link, request: int) -> info.Reply:
@@ -122,10 +134,14 @@ class Window:
     """Two-way orders of one window."""
 
     def __init__(self, hass: HomeAssistant, device: Device, link: Link, known: dict) -> None:
+        self._hass = hass
+        self._device = device
         self._link = link
         self._name = device.name
+        self._orders = 0
         self._current: threading.Event | None = None
         self.motor_name: str | None = known["name"]
+        self.refusal: int | None = None  # code of the last refusal
         self.rain: RainCoordinator | None = None
         if known["type"][1] == _RAIN_SENSOR:
             self.rain = RainCoordinator(hass, device, link)
@@ -139,17 +155,56 @@ class Window:
         return await self._order(move.halt, duration=HALT_TIME)
 
     async def async_ventilate(self) -> Result:
-        """Go to the ventilation position of the window."""
-        return await self._order(move.ventilate)
+        """Go to the ventilation position of the window.
+
+        No one-way command is known for it. Without confirmation, the order is sent
+        once more, which is harmless, then the position tells whether it worked.
+        """
+        result = await self._order(move.ventilate)
+        if unsure := result is Result.UNCONFIRMED:
+            result = await self._order(move.ventilate)
+        if result is Result.REPLACED:
+            return result
+        async_dispatcher_send(self._hass, self._device.signal_moved)
+        if unsure and result is not Result.SENT:
+            return await self._ventilated(result)
+        return result
+
+    async def _ventilated(self, result: Result) -> Result:
+        """Return SENT if the window stops at its ventilation position."""
+        orders, previous = self._orders, None
+        for _ in range(CHECKS):
+            await asyncio.sleep(CHECK_DELAY)
+            if self._orders != orders:
+                return Result.REPLACED
+            try:
+                closed = (await self._link.position()).closed
+            except io2w.Io2wError:  # Interrupted too: another cover has priority
+                continue
+            if closed is None:
+                continue
+            if abs(closed - VENTILATION) < 1:
+                return Result.SENT
+            if closed == previous:
+                break
+            previous = closed
+        return Result.REPLACED if self._orders != orders else result
 
     async def _order(self, function, *args, **kwargs) -> Result:
         """Send one order. It replaces the previous one if it is still being sent."""
         if self._current:
             self._current.set()
+        self._orders += 1
         stop = self._current = threading.Event()
         try:
             attempt = await self._link.order(function, *args, stop=stop, **kwargs)
             result = _RESULTS[attempt.outcome]
+            if attempt.refusals:
+                self.refusal = attempt.refusals[-1]
+                _LOGGER.warning(
+                    "'%s' refused a two-way order, code %s. Final result: %s", self._name,
+                    ", ".join(map(refusal_code, attempt.refusals)), result.value,
+                )
         except io2w.Interrupted:
             result = Result.REPLACED
         except io2w.Io2wError as err:

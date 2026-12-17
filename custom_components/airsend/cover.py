@@ -21,7 +21,7 @@ from .coordinator import AirSendCoordinator
 from .device import CHANNEL_IO, CHANNEL_PROFALUX, TransferResult
 from .io2w import Io2wError
 from .position import PositionTracker
-from .window import Result
+from .window import Result, refusal_code
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -255,7 +255,10 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 self._tracker.command_sent(moving if result is Result.SENT else None)
                 self.async_write_ha_state()
                 if result is Result.REFUSED:
-                    raise HomeAssistantError(f"{self._device.name} refused the command")
+                    code = refusal_code(window.refusal)
+                    raise HomeAssistantError(
+                        f"{self._device.name} refused the command (code {code})"
+                    )
                 return True
             _LOGGER.warning(
                 "Two-way order to '%s' %s, using the one-way command",

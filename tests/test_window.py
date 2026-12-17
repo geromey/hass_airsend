@@ -69,7 +69,7 @@ class Motor:
                 outcome = outcome(stop)
             if isinstance(outcome, Exception):
                 raise outcome
-            return Attempt(outcome)
+            return outcome if isinstance(outcome, Attempt) else Attempt(outcome)
         return run
 
 
@@ -78,6 +78,8 @@ def quick(monkeypatch):
     monkeypatch.setattr(position, "QUIET", 0)
     monkeypatch.setattr(window, "BUSY_RETRY", 1)
     monkeypatch.setattr(box, "TWO_WAY_GAP", 0)
+    monkeypatch.setattr(box, "COMMAND_GAP", 0)
+    monkeypatch.setattr(window, "CHECK_DELAY", 0)
 
 
 @pytest.fixture
@@ -222,13 +224,25 @@ async def test_one_way_fallback(hass, setup, motor, addon, caplog, service, outc
     assert "using the one-way command" in caplog.text
 
 
-async def test_refusal_is_reported_without_fallback(hass, setup, motor, addon) -> None:
-    motor.outcomes = [Outcome.REFUSED]
+REFUSED = Attempt(Outcome.REFUSED, refusals=(0xE3,))
+
+
+async def test_refusal_is_reported_without_fallback(hass, setup, motor, addon, caplog) -> None:
+    motor.outcomes = [REFUSED]
     await setup()
-    with pytest.raises(HomeAssistantError, match="refused"):
+    with pytest.raises(HomeAssistantError, match=r"refused the command \(code E3\)"):
         await _call(hass, "open_cover")
     assert addon["payloads"] == []
     assert hass.states.get(COVER_ID).state != "opening"
+    assert "refused a two-way order, code E3. Final result: refused" in caplog.text
+
+
+async def test_passing_refusal_is_only_logged(hass, setup, motor, addon, caplog) -> None:
+    motor.outcomes = [Attempt(Outcome.ACKNOWLEDGED, refusals=(0x70, 0x18))]
+    await setup()
+    await _call(hass, "open_cover")
+    assert addon["payloads"] == []
+    assert "refused a two-way order, code 70, 18. Final result: sent" in caplog.text
 
 
 @pytest.mark.parametrize("late", [io2w.Interrupted("interrupted"), Outcome.SILENT])
@@ -263,13 +277,68 @@ async def test_ventilation(hass, setup, motor, addon, clock) -> None:
     assert hass.states.get(COVER_ID).attributes["current_position"] == 7
 
 
-@pytest.mark.parametrize("outcome", [Outcome.SILENT, Outcome.UNACKNOWLEDGED, Outcome.REFUSED])
-async def test_ventilation_has_no_fallback(hass, setup, motor, addon, outcome) -> None:
-    motor.outcomes = [outcome]
+LOST = Outcome.UNACKNOWLEDGED
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "message"),
+    [([Outcome.SILENT], "not_sent"), ([REFUSED], "code E3"), ([LOST, LOST], "unconfirmed"),
+     ([LOST, Outcome.SILENT], "not_sent"), ([LOST, REFUSED], "code E3")],
+)
+async def test_ventilation_has_no_fallback(hass, setup, motor, addon, outcomes, message) -> None:
+    """The window stays closed."""
+    motor.closed, motor.outcomes = 100.0, list(outcomes)
     await setup()
-    with pytest.raises(HomeAssistantError, match="Ventilation of Mezzanine"):
+    with pytest.raises(HomeAssistantError, match=message):
         await _call(hass, "press", BUTTON_ID)
+    assert motor.orders == [("ventilate",)] * len(outcomes)
     assert addon["payloads"] == []
+
+
+async def test_unconfirmed_ventilation_is_sent_again(hass, setup, motor) -> None:
+    motor.outcomes = [LOST]
+    await setup()
+    await _call(hass, "press", BUTTON_ID)
+    assert motor.orders == [("ventilate",)] * 2
+    assert motor.reads == 0
+
+
+@pytest.mark.parametrize("second", [LOST, Outcome.SILENT, REFUSED])
+async def test_position_confirms_the_ventilation(hass, setup, motor, monkeypatch, second) -> None:
+    """Seen on the real window, already at 7 % when the last order was not confirmed."""
+    motor.outcomes = [LOST, second]
+    readings = [0.0, io2w.NoAnswer("no answer"), 41.5, 88.0, 93.0]
+
+    def read(*_args):
+        reading = readings.pop(0)
+        if isinstance(reading, Exception):
+            raise reading
+        return io2w.Position(reading, None)
+
+    await setup()
+    monkeypatch.setattr(io2w, "read_position", read)
+    await _call(hass, "press", BUTTON_ID)
+    assert readings == []
+
+
+async def test_another_order_ends_the_check(hass, setup, motor, monkeypatch) -> None:
+    motor.outcomes = [LOST, LOST]
+    reading = threading.Event()
+    closed = iter(range(90))
+
+    def read(*_args):
+        reading.set()
+        return io2w.Position(next(closed), None)
+
+    await setup()
+    monkeypatch.setattr(io2w, "read_position", read)
+    monkeypatch.setattr(window, "CHECK_DELAY", 0.05)
+    pressed = asyncio.create_task(_call(hass, "press", BUTTON_ID))
+    while not reading.is_set():
+        await asyncio.sleep(0.01)
+    await _call(hass, "stop_cover")
+    await pressed  # No error: the user asked for something else
+    assert motor.orders == [("ventilate",), ("ventilate",), ("halt",)]
 
 
 async def test_rain(hass, setup, motor, clock) -> None:
