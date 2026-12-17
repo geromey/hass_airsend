@@ -21,7 +21,8 @@ class Element extends EventTarget {
     this.children.splice(index, 0, ...items);
   }
   replaceChildren(...items) { this.children = items; }
-  setAttribute() {}
+  setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
   remove() {
     this.isConnected = false;
     this.parent.children.splice(this.parent.children.indexOf(this), 1);
@@ -99,7 +100,7 @@ for (const [key, name, icon, label, presets] of CASES) {
     draw();
     draw();
     const [content] = stored().children;
-    assert.equal(content.children[0].icon, presets ? icon : "airsend:window-ventilation");
+    assert.equal(content.children[0].icon, presets ? "airsend:shutter-partial" : "airsend:window-ventilation");
     assert.equal(content.children[1].textContent, label);
     // The three-position slider is only for covers without a real position.
     assert.equal(new Set(sliders).size, presets);
@@ -180,8 +181,10 @@ test("another cover gets the native buttons back", () => {
     draw();
     hass.entities[button].translation_key = key;
     draw();
-    assert.equal(added(root).length, 0);
+    assert.equal(added(root).length, key === "none" ? 0 : 3);
     assert.equal(root.querySelectorAll("ha-svg-icon").length, 3);
+    assert.equal(root.querySelector("[data-airsend-half]"), null);
+    assert.equal(root.querySelector("[data-airsend-silence]"), null);
   }
 });
 
@@ -266,4 +269,57 @@ test("untracked and non-AirSend covers keep the standard controls", () => {
   hass.entities[cover].platform = "other";
   draw();
   assert.equal(added(root).length, 0);
+});
+
+function checkCurrent(root, expected) {
+  const active = root.querySelectorAll("[data-airsend-current]");
+  assert.deepEqual(active.map(b => b.querySelector("ha-icon").icon), expected ? [expected] : []);
+  assert.equal(root.querySelectorAll("ha-control-button").filter(b => b["aria-current"] === "true").length,
+    expected ? 1 : 0);
+}
+
+for (const kind of ["shutter", "window"]) {
+  test(`${kind}: highlight only an exact, fresh position at rest`, () => {
+    const { state, hass, calls } = home(kind === "window" ? "ventilation" : "none");
+    state.attributes.position_stale = false;
+    const { root, draw } = dialog(hass, state);
+    for (const [position, icon] of [[100, "open"], [50, "partial"], [7, "ventilation"],
+      [0, "closed"], [1], [6], [8], [49], [51], [99], [null], [undefined]]) {
+      state.state = position === 0 ? "closed" : "open";
+      state.attributes.current_position = position;
+      draw();
+      draw();
+      checkCurrent(root, icon && `airsend:${kind}-${icon}`);
+    }
+    state.attributes.current_position = 50;
+    state.attributes.position_stale = true;
+    draw();
+    checkCurrent(root);
+    state.attributes.position_stale = false;
+    for (state.state of ["unknown", "opening", "closing", "unavailable"]) {
+      draw();
+      checkCurrent(root);
+    }
+    assert.deepEqual(calls, []);
+  });
+}
+
+test("Profalux uses shutter icons and highlights only the last known preset", () => {
+  const { state, hass, calls, button } = home("intermediate_position");
+  const { root, draw } = dialog(hass, state);
+  for (const [command, icon] of [["open", "open"], ["favorite", "partial"], ["stop"],
+    ["close", "closed"], [undefined], ["favorite", "partial"]]) {
+    state.state = command === "close" ? "closed" : "open";
+    state.attributes.last_command = command;
+    draw();
+    checkCurrent(root, icon && "airsend:shutter-" + icon);
+  }
+  assert.equal(root.querySelectorAll("ha-control-button").length, 4);
+  assert.match(root.querySelector("style").textContent, /repeat\(3,/);
+  hass.entities[button].translation_key = "none";
+  draw();
+  checkCurrent(root);
+  assert.equal(root.querySelector("style"), null);
+  assert.equal(root.querySelector("ha-icon"), null);
+  assert.deepEqual(calls, []);
 });

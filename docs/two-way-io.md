@@ -165,6 +165,12 @@ devices:
   and Home Assistant must reach it on UDP port 33863 without address translation.
 * `invert` does not apply to the position reported by the motor.
 
+In the cover details, a fresh reading at rest highlights the matching button
+in the same color as **Silence On**. The shortcuts are **Open** at 100%, **50%**
+at 50%, **Ventilation** (window) or **7%** (shutter) at 7%, and **Close** at 0%.
+Other readings, stale values and movement leave all position buttons unselected.
+The Silence setting is independent.
+
 ## Silence
 
 A tracked shutter has four shortcuts above **Stop** and **Silence**. **Open**,

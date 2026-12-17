@@ -19,14 +19,15 @@ quarter selects **Open**, the middle half selects **Favorite** and the bottom
 quarter selects **Close**. Crossing the middle during a drag sends no command.
 You can also tap the drawing or use the arrow keys.
 
-**Favorite** recalls the position stored in the motor. The **Favorite** button
-between **Stop** and **Close** does the same thing. Neither changes the stored
-position. The center mark is a shortcut, not a 50% opening measurement.
+The first row shows **Open**, **Favorite** and **Close** with the same icons
+as io-homecontrol shutters. **Stop** spans the row below. **Favorite** uses the
+half-open icon and recalls the position stored in the motor. That position can
+be at any height.
 
-Profalux motors do not report position. The slider follows the last command
-sent through this integration, including commands sent from another dashboard.
-After **Stop**, the position is unknown. A separate remote can move the cover
-without updating Home Assistant.
+Profalux motors do not report position. The highlighted button and the slider
+follow the last command sent through this integration, including commands sent
+from another dashboard. After **Stop**, no position is highlighted. A separate
+remote can move the cover without updating Home Assistant.
 
 The extra controls use the Home Assistant 2026.12 cover dialog layout.
 If a frontend update changes the layout, the separate **Intermediate

@@ -135,20 +135,23 @@ function coverButtons(dialog) {
   );
 }
 
-// Tracked io-homecontrol covers keep the native slider and stop action.
-const POSITION_STYLE = `
-  :host(:not([hidden])) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+// Keep the native open, stop and close actions for both types of slider.
+const positionStyle = (profalux) => `
+  :host(:not([hidden])) { display: grid; grid-template-columns: repeat(${profalux ? 3 : 4}, minmax(0, 1fr)); gap: 8px; }
   [data-action="open"] { order: 1; }
   [data-airsend-half] { order: 2; }
   [data-airsend-intermediate] { order: 3; }
   [data-airsend-gap] { order: 3; }
   [data-action="close"] { order: 4; }
-  [data-action="stop"] { order: 5; grid-column: span 2; }
+  [data-action="stop"] { order: 5; grid-column: ${profalux ? "1 / -1" : "span 2"}; }
   [data-airsend-silence] { order: 6; grid-column: span 2; }
   :host ha-control-button { width: 100%; max-width: none; --control-button-padding: 0; }
   [data-action="stop"], [data-airsend-silence] { height: 48px; }
   [data-action="stop"] .content, [data-airsend-silence] .content { flex-direction: row; }
-  [data-airsend-silence][aria-pressed="true"] { --control-button-icon-color: var(--primary-color); --control-button-background-color: var(--primary-color); }
+  [data-airsend-silence][aria-pressed="true"], [data-airsend-current] {
+    --control-button-icon-color: var(--primary-color);
+    --control-button-background-color: var(--primary-color);
+  }
   [data-airsend-intermediate] span { font-size: min(12px, 3vw); }
   [data-action="open"] ha-svg-icon, [data-action="close"] ha-svg-icon { display: none; }
 `;
@@ -175,6 +178,40 @@ function silenceSwitch(hass, cover) {
   )?.entity_id;
 }
 
+// A Profalux preset is a command, never an opening percentage.
+function currentAction(state, kind) {
+  if (!state || !["open", "closed"].includes(state.state)) return undefined;
+  const attrs = state.attributes;
+  if (kind === "profalux") return attrs.last_command;
+  if (attrs.position_stale !== false) return undefined;
+  switch (attrs.current_position) {
+    case 100: return "open";
+    case 50: return "half";
+    case 7: return "ventilation";
+    case 0: return "close";
+  }
+}
+
+function highlightPosition(root, action) {
+  const selectors = {
+    open: '[data-action="open"]',
+    close: '[data-action="close"]',
+    half: "[data-airsend-half]",
+    ventilation: "[data-airsend-gap], [data-airsend-intermediate]",
+    favorite: "[data-airsend-intermediate]",
+  };
+  const button = Object.hasOwn(selectors, action) && root.querySelector(selectors[action]);
+  const previous = root.querySelector("[data-airsend-current]");
+  if (previous && previous !== button) {
+    delete previous.dataset.airsendCurrent;
+    previous.removeAttribute("aria-current");
+  }
+  if (button && button !== previous) {
+    button.dataset.airsendCurrent = "";
+    button.setAttribute("aria-current", "true");
+  }
+}
+
 function updatePositionButtons(dialog, bar, cover, kind) {
   const root = bar?.shadowRoot;
   if (!root) return;
@@ -190,13 +227,31 @@ function updatePositionButtons(dialog, bar, cover, kind) {
       favorites.style.removeProperty("display");
     }
   }
-  let half = root.querySelector("[data-airsend-half]");
-  if (!kind || half?.dataset.airsendHalf !== cover || half.dataset.kind !== kind) {
+  const profalux = kind === "profalux";
+  let style = root.querySelector("style[data-airsend-position]");
+  if (style && (!kind || style.dataset.airsendPosition !== cover || style.dataset.kind !== kind)) {
+    highlightPosition(root, undefined);
     root.querySelectorAll("[data-airsend-half], [data-airsend-position], [data-airsend-gap], [data-airsend-silence]")
       .forEach((element) => element.remove());
-    half = undefined;
+    style = undefined;
   }
   if (!kind) return;
+  if (!style) {
+    style = document.createElement("style");
+    style.dataset.airsendPosition = cover;
+    style.dataset.kind = kind;
+    style.textContent = positionStyle(profalux);
+    root.append(style);
+  }
+  for (const [action, suffix] of [["open", "open"], ["close", "closed"]]) {
+    const content = root.querySelector(`[data-action="${action}"] .content`);
+    if (!content || content.querySelector("[data-airsend-position]")) continue;
+    const icon = document.createElement("ha-icon");
+    icon.dataset.airsendPosition = "";
+    icon.icon = `airsend:${profalux ? "shutter" : kind}-${suffix}`;
+    content.prepend(icon);
+  }
+  if (profalux) return;
 
   function active(button) {
     return !button.disabled && button.isConnected && coverButtons(dialog) === bar &&
@@ -215,14 +270,11 @@ function updatePositionButtons(dialog, bar, cover, kind) {
     return button;
   }
 
+  let half = root.querySelector("[data-airsend-half]");
   if (!half) {
-    const style = document.createElement("style");
-    style.dataset.airsendPosition = "";
-    style.textContent = POSITION_STYLE;
     half = positionButton("partial", 50);
     half.dataset.airsendHalf = cover;
-    half.dataset.kind = kind;
-    root.append(style, half);
+    root.append(half);
     if (kind === "shutter") {
       // A shutter has no known native ventilation command.
       const gap = positionButton("ventilation", 7);
@@ -257,15 +309,6 @@ function updatePositionButtons(dialog, bar, cover, kind) {
   silence.setAttribute("aria-pressed", String(on));
   silence.querySelector("span").textContent = known ? silence.label : "Silence —";
   silence.querySelector("ha-icon").icon = on ? "mdi:volume-off" : "mdi:volume-medium";
-
-  for (const [action, suffix] of [["open", "open"], ["close", "closed"]]) {
-    const content = root.querySelector(`[data-action="${action}"] .content`);
-    if (!content || content.querySelector("[data-airsend-position]")) continue;
-    const icon = document.createElement("ha-icon");
-    icon.dataset.airsendPosition = "";
-    icon.icon = `airsend:${kind}-${suffix}`;
-    content.prepend(icon);
-  }
 }
 
 function updateIntermediate(dialog) {
@@ -282,16 +325,19 @@ function updateIntermediate(dialog) {
   const shutter = stop && bar.mode === "position" && !target &&
     hass.entities?.[cover]?.platform === "airsend" && attrs?.position_stale !== undefined &&
     (!attrs.device_class || attrs.device_class === "shutter");
-  updatePositionButtons(dialog, bar, cover, key === "ventilation" ? "window" : shutter ? "shutter" : null);
+  const kind = key === PRESET_KEY ? "profalux" :
+    key === "ventilation" ? "window" : shutter ? "shutter" : null;
+  updatePositionButtons(dialog, bar, cover, kind);
   let button = root?.querySelector("[data-airsend-intermediate]");
   if (!target) {
     button?.remove();
+    if (kind) highlightPosition(root, currentAction(hass.states[cover], kind));
     return;
   }
   if (!button || button.dataset.airsendIntermediate !== target) {
     button?.remove();
     button = key === PRESET_KEY ?
-      controlButton(storedIcon(hass, target), STORED[key]) :
+      controlButton("airsend:shutter-partial", STORED[key]) :
       controlButton("airsend:window-ventilation", hass.entities[target].name || STORED[key]);
     button.dataset.airsendIntermediate = target;
     button.addEventListener("click", (event) => {
@@ -307,6 +353,7 @@ function updateIntermediate(dialog) {
   }
   button.label = hass.entities[target].name || STORED[key];
   button.disabled = !available(hass, cover) || !available(hass, target);
+  highlightPosition(root, currentAction(hass.states[cover], kind));
 }
 
 const PRESETS = { close: 0, favorite: 50, open: 100 };
