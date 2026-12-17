@@ -178,9 +178,14 @@ of the integration.
 | **Ventilation** button | Goes to the ventilation position of the window, 7% open on the tested one |
 | **Motor name** diagnostic sensor | The name that the motor gives itself, such as `Window operator` |
 
-The Ventilation button also appears between **Stop** and **Close** in the cover
-details, next to the native slider. The [dashboard row](profalux.md#optional-show-it-on-the-same-line-as-the-cover)
-shows it there too.
+The cover details keep the native slider and show one line of positions, from open to
+closed, each with the [icon of its state](../README.md#icons-of-the-covers): **Open**,
+**50%**, **Ventilation** and **Close**. **Stop** is on its own line below. Home Assistant
+adds its favorite positions under them, 0, 25, 75 and 100% by default. They can be edited
+or removed from the menu of the same dialog.
+
+The [dashboard row](profalux.md#optional-show-it-on-the-same-line-as-the-cover) shows the
+Ventilation button between **Stop** and **Close**.
 
 The device details show `Roof window with rain sensor`, or `Roof window` without
 a rain sensor.
@@ -210,5 +215,5 @@ a rain sensor.
   weather), the type and the name were read on this window. The one-way fallback has
   only been tested with a simulated box and motor.
 * On that window, three orders out of eleven were refused, and the same orders worked
-  less than a minute later. The code was not recorded at that time, so trying again
-  after a refusal has only been tested with the simulated motor.
+  less than a minute later. The code was not recorded at that time. A later order was
+  refused with code `70`, then accepted when the integration sent it again.

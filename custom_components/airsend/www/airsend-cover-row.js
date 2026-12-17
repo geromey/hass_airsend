@@ -135,6 +135,72 @@ function coverButtons(dialog) {
   );
 }
 
+// Dialog of a roof window: one line of positions, from open to closed, each with the
+// icon of its state. Stop is not a position: it gets its own line, easy to touch.
+const WINDOW_ICONS = { open: "airsend:window-open", close: "airsend:window-closed" };
+const HALF = 50;
+const WINDOW_STYLE = `
+  :host { flex-wrap: wrap; }
+  [data-action="open"] { order: 1; }
+  [data-airsend-half] { order: 2; }
+  [data-airsend-intermediate] { order: 3; }
+  [data-action="close"] { order: 4; }
+  [data-action="stop"] { order: 5; flex: 1 0 100%; max-width: none; height: 48px; }
+  [data-action="stop"] .content { flex-direction: row; }
+  [data-action="open"] ha-svg-icon, [data-action="close"] ha-svg-icon { display: none; }
+`;
+
+function controlButton(icon, text) {
+  const button = document.createElement("ha-control-button");
+  const content = document.createElement("div");
+  content.className = "content";
+  const image = document.createElement("ha-icon");
+  image.icon = icon;
+  const label = document.createElement("span");
+  label.textContent = text;
+  content.append(image, label);
+  button.append(content);
+  return button;
+}
+
+function updateWindowButtons(dialog, bar, cover, target) {
+  const root = bar?.shadowRoot;
+  let half = root?.querySelector("[data-airsend-half]");
+  if (!target || (half && half.dataset.airsendHalf !== cover)) {
+    // Give the native buttons back, to a shutter for example.
+    root?.querySelectorAll("[data-airsend-half], [data-airsend-window]")
+      .forEach((element) => element.remove());
+    half = undefined;
+  }
+  if (!target) return;
+  if (!half) {
+    const style = document.createElement("style");
+    style.dataset.airsendWindow = "";
+    style.textContent = WINDOW_STYLE;
+    half = controlButton("airsend:window-partial", `${HALF}%`);
+    half.dataset.airsendHalf = cover;
+    half.label = `${HALF}%`;
+    half.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const current = dialog.hass;
+      if (half.disabled || !half.isConnected || coverButtons(dialog) !== bar ||
+          bar.stateObj?.entity_id !== cover || bar.mode !== "position" ||
+          !available(current, cover)) return;
+      current.callService("cover", "set_cover_position", { entity_id: cover, position: HALF });
+    });
+    root.append(style, half);
+  }
+  half.disabled = !available(dialog.hass, cover);
+  for (const [action, name] of Object.entries(WINDOW_ICONS)) {
+    const content = root.querySelector(`[data-action="${action}"] .content`);
+    if (!content || content.querySelector("[data-airsend-window]")) continue;
+    const icon = document.createElement("ha-icon");
+    icon.dataset.airsendWindow = "";
+    icon.icon = name;
+    content.prepend(icon);
+  }
+}
+
 function updateIntermediate(dialog) {
   const bar = coverButtons(dialog);
   const root = bar?.shadowRoot;
@@ -145,6 +211,7 @@ function updateIntermediate(dialog) {
   const key = target && hass.entities[target].translation_key;
   // A window reports its position: its native slider is right.
   updatePresetSlider(dialog, bar, cover, key === PRESET_KEY && target);
+  updateWindowButtons(dialog, bar, cover, key === "ventilation" && target);
   let button = root?.querySelector("[data-airsend-intermediate]");
   if (!target) {
     button?.remove();
@@ -152,17 +219,10 @@ function updateIntermediate(dialog) {
   }
   if (!button || button.dataset.airsendIntermediate !== target) {
     button?.remove();
-    button = document.createElement("ha-control-button");
+    button = key === PRESET_KEY ?
+      controlButton(storedIcon(hass, target), STORED[key]) :
+      controlButton("airsend:window-ventilation", hass.entities[target].name || STORED[key]);
     button.dataset.airsendIntermediate = target;
-    const content = document.createElement("div");
-    content.className = "content";
-    const icon = document.createElement("ha-icon");
-    icon.icon = storedIcon(hass, target);
-    const label = document.createElement("span");
-    label.textContent = key === PRESET_KEY ? STORED[key] :
-      hass.entities[target].name || STORED[key];
-    content.append(icon, label);
-    button.append(content);
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       const current = dialog.hass;

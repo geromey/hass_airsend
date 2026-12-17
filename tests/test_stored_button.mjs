@@ -13,11 +13,40 @@ class Element extends EventTarget {
     super();
     Object.assign(this, { tag, children: [], dataset: {}, style: {}, isConnected: true });
   }
-  append(...items) { this.children.push(...items); }
+  append(...items) { this.insert(this.children.length, items); }
+  prepend(...items) { this.insert(0, items); }
+  after(item) { this.parent.insert(this.parent.children.indexOf(this) + 1, [item]); }
+  insert(index, items) {
+    for (const item of items) Object.assign(item, { parent: this, isConnected: true });
+    this.children.splice(index, 0, ...items);
+  }
   replaceChildren(...items) { this.children = items; }
   setAttribute() {}
-  after(item) { this.next = item; }
-  remove() { this.isConnected = false; }
+  remove() {
+    this.isConnected = false;
+    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+  }
+  // Only the selectors used by the script: tag, class, data attributes, descendants.
+  matches(selector) {
+    const [, tag, name, data, value] =
+      selector.match(/^([\w-]*)(?:\.([\w-]+))?(?:\[data-([\w-]+)(?:="(\w+)")?\])?$/);
+    const key = data?.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+    return (!tag || tag === this.tag) && (!name || name === this.className) &&
+      (!key || (key in this.dataset && (!value || value === this.dataset[key])));
+  }
+  querySelectorAll(selectors) {
+    const all = this.children.flatMap((child) => [child, ...child.querySelectorAll("*")]);
+    if (selectors === "*") return all;
+    return all.filter((element) => selectors.split(", ").some((selector) => {
+      const [last, ...ancestors] = selector.split(" ").reverse();
+      let node = element.parent;
+      return element.matches(last) && ancestors.every((part) => {
+        while (node && !node.matches(part)) node = node.parent;
+        return node;
+      });
+    }));
+  }
+  querySelector(selectors) { return this.querySelectorAll(selectors)[0] ?? null; }
 }
 
 function home(key, name, icon) {
@@ -66,26 +95,95 @@ for (const [key, name, icon, label, presets] of CASES) {
 
   test(`${key}: the dialog shows its button after stop`, () => {
     const { calls, button, state, hass } = home(key, name, icon);
-    const stop = new Element("stop");
-    const bar = { stateObj: state, mode: "position", shadowRoot: {
-      querySelector: (selector) => selector.includes("stop") ? stop : stop.next,
-    } };
-    const sliders = [];
-    const update = load(
-      "\ncoverButtons = () => bar;" +
-      "updatePresetSlider = (d, b, c, target) => { if (target) sliders.push(target); };" +
-      "updateIntermediate", { bar, sliders });
-    update({ hass });
-    update({ hass });
-    const [content] = stop.next.children;
-    assert.equal(content.children[0].icon, icon);
+    const { draw, stored, sliders, press } = dialog(hass, state);
+    draw();
+    draw();
+    const [content] = stored().children;
+    assert.equal(content.children[0].icon, presets ? icon : "airsend:window-ventilation");
     assert.equal(content.children[1].textContent, label);
     // The three-position slider is only for covers without a real position.
     assert.equal(new Set(sliders).size, presets);
-    stop.next.dispatchEvent(new Event("click"));
+    press(stored());
     assert.deepEqual(calls, [["button", "press", button]]);
   });
 }
+
+// Native buttons of the dialog, in the order of Home Assistant.
+function dialog(hass, state) {
+  const root = new Element("root");
+  for (const action of ["open", "stop", "close"]) {
+    const button = new Element("ha-control-button");
+    button.dataset.action = action;
+    const content = new Element("div");
+    content.className = "content";
+    content.append(new Element("ha-svg-icon"), new Element("span"));
+    button.append(content);
+    root.append(button);
+  }
+  const bar = { stateObj: state, mode: "position", shadowRoot: root };
+  const sliders = [];
+  const update = load(
+    "\ncoverButtons = () => bar;" +
+    "updatePresetSlider = (d, b, c, target) => { if (target) sliders.push(target); };" +
+    "updateIntermediate", { bar, sliders });
+  return {
+    root, bar, sliders,
+    draw: () => update({ hass }),
+    stored: () => root.querySelector("[data-airsend-intermediate]"),
+    press: (button) => button.dispatchEvent(new Event("click")),
+  };
+}
+
+const added = (root) => root.querySelectorAll("[data-airsend-half], [data-airsend-window]");
+
+test("a window has its positions in order, then stop", () => {
+  const { cover, state, hass } = home("ventilation", "Ventilation", "mdi:air-filter");
+  const { root, draw } = dialog(hass, state);
+  draw();
+  draw();
+  const css = root.querySelector("style").textContent;
+  const order = (selector) => Number(css.match(`\\[${selector}\\] { order: (\\d)`)[1]);
+  const selectors = ['data-action="open"', "data-airsend-half", "data-airsend-intermediate",
+    'data-action="close"', 'data-action="stop"'];
+  assert.deepEqual(selectors.map(order), [1, 2, 3, 4, 5]);
+  const icons = selectors.map((selector) =>
+    root.querySelectorAll(`[${selector}] ha-icon`).map((icon) => icon.icon));
+  assert.deepEqual(icons, [["airsend:window-open"], ["airsend:window-partial"],
+    ["airsend:window-ventilation"], ["airsend:window-closed"], []]);
+  assert.equal(added(root).length, 4);  // Style, half and two icons, only once
+  assert.equal(root.querySelector("[data-airsend-half]").dataset.airsendHalf, cover);
+});
+
+test("the half button sends one position, only for its own cover", () => {
+  const { calls, cover, state, hass } = home("ventilation", "Ventilation", "mdi:air-filter");
+  const sent = [];
+  hass.callService = (domain, service, data) => sent.push([domain, service, { ...data }]);
+  const { root, bar, draw, press } = dialog(hass, state);
+  draw();
+  const half = root.querySelector("[data-airsend-half]");
+  press(half);
+  assert.deepEqual(sent.splice(0), [["cover", "set_cover_position", { entity_id: cover, position: 50 }]]);
+  bar.stateObj = { entity_id: "cover.other" };
+  press(half);
+  bar.stateObj = state;
+  state.state = "unavailable";
+  press(half);
+  draw();
+  assert.equal(half.disabled, true);
+  assert.deepEqual([sent, calls], [[], []]);
+});
+
+test("another cover gets the native buttons back", () => {
+  for (const key of ["intermediate_position", "none"]) {
+    const { button, state, hass } = home("ventilation", "Ventilation", "mdi:air-filter");
+    const { root, draw } = dialog(hass, state);
+    draw();
+    hass.entities[button].translation_key = key;
+    draw();
+    assert.equal(added(root).length, 0);
+    assert.equal(root.querySelectorAll("ha-svg-icon").length, 3);
+  }
+});
 
 test("the icons are given to Home Assistant", async () => {
   const window = {};
