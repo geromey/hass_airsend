@@ -75,17 +75,20 @@ class AirSendCoverRow extends HTMLElement {
     if (this._config) this._update();
   }
 
-  _build(intermediate) {
+  _build(intermediate, profalux) {
     const { entity } = this._config;
     const intermediateName =
       this._config.intermediate_name || this._hass.entities?.[intermediate]?.name;
     const controls = document.createElement("div");
     controls.style.cssText = "display:flex;flex:none;white-space:nowrap";
+    const open = profalux ? "airsend:shutter-open" : "mdi:arrow-up";
+    const favorite = profalux ? "airsend:shutter-partial" : storedIcon(this._hass, intermediate);
+    const close = profalux ? "airsend:shutter-closed" : "mdi:arrow-down";
     this._buttons = [
-      ["ui.card.cover.open_cover", "Open", "mdi:arrow-up", "cover", "open_cover", entity],
+      ["ui.card.cover.open_cover", "Open", open, "cover", "open_cover", entity],
       ["ui.card.cover.stop_cover", "Stop", "mdi:stop", "cover", "stop_cover", entity],
-      [null, "Intermediate position", storedIcon(this._hass, intermediate), "button", "press", intermediate],
-      ["ui.card.cover.close_cover", "Close", "mdi:arrow-down", "cover", "close_cover", entity],
+      [null, "Intermediate position", favorite, "button", "press", intermediate],
+      ["ui.card.cover.close_cover", "Close", close, "cover", "close_cover", entity],
     ].filter(([, , , , , target]) => target).map(([key, fallback, icon, domain, service, target]) => {
       const button = document.createElement("ha-icon-button");
       button.label =
@@ -111,9 +114,12 @@ class AirSendCoverRow extends HTMLElement {
   _update() {
     const intermediate = this._config.intermediate ||
       findIntermediate(this._hass, this._config.entity);
-    if (!this._row || intermediate !== this._intermediate) {
+    const button = this._hass.entities?.[intermediate];
+    const profalux = button?.platform === "airsend" && button.translation_key === PRESET_KEY;
+    if (!this._row || intermediate !== this._intermediate || profalux !== this._profalux) {
       this._intermediate = intermediate;
-      this._build(intermediate);
+      this._profalux = profalux;
+      this._build(intermediate, profalux);
     }
     this._row.hass = this._hass;
     for (const { button, target } of this._buttons) {

@@ -46,6 +46,9 @@ entities:
     entity: cover.bedroom
 ```
 
+The row uses the same shutter icons as the dialog for **Open**, **Favorite**
+and **Close**. **Stop** keeps its square icon between **Open** and **Favorite**.
+
 The button of the same cover is found automatically. `intermediate` selects
 another button and `intermediate_name` changes the text shown on hover. For a
 two-way [roof window](two-way-io.md#roof-windows), the row shows its Ventilation

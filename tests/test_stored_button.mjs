@@ -87,11 +87,15 @@ for (const [key, name, icon, label, presets] of CASES) {
     row.setConfig({ entity: cover });
     row.hass = hass;
     const buttons = row.children[0].children[0].children;
-    assert.deepEqual(buttons.map((b) => b.children[0].icon),
+    assert.deepEqual(buttons.map((b) => b.children[0].icon), presets ?
+      ["airsend:shutter-open", "mdi:stop", "airsend:shutter-partial", "airsend:shutter-closed"] :
       ["mdi:arrow-up", "mdi:stop", icon, "mdi:arrow-down"]);
     assert.equal(buttons[2].title, name);
-    buttons[2].dispatchEvent(new Event("click"));
-    assert.deepEqual(calls, [["button", "press", button]]);
+    for (const control of buttons) control.dispatchEvent(new Event("click"));
+    assert.deepEqual(calls, [
+      ["cover", "open_cover", cover], ["cover", "stop_cover", cover],
+      ["button", "press", button], ["cover", "close_cover", cover],
+    ]);
   });
 
   test(`${key}: the dialog shows its button after stop`, () => {
@@ -321,5 +325,23 @@ test("Profalux uses shutter icons and highlights only the last known preset", ()
   checkCurrent(root);
   assert.equal(root.querySelector("style"), null);
   assert.equal(root.querySelector("ha-icon"), null);
+  assert.deepEqual(calls, []);
+});
+
+test("an explicit button uses Profalux icons only when identified as an AirSend preset", () => {
+  const { cover, button, hass, calls } = home("intermediate_position", "Favorite", "mdi:star");
+  const row = new (load("\nAirSendCoverRow"))();
+  row.setConfig({ entity: cover, intermediate: button });
+  const entry = hass.entities[button];
+  delete hass.entities[button];
+  const icons = () => row.children[0].children[0].children.map(b => b.children[0].icon);
+  row.hass = hass;
+  assert.deepEqual(icons(), ["mdi:arrow-up", "mdi:stop", "mdi:star", "mdi:arrow-down"]);
+  hass.entities[button] = entry;
+  row.hass = hass;
+  assert.deepEqual(icons(), ["airsend:shutter-open", "mdi:stop", "airsend:shutter-partial", "airsend:shutter-closed"]);
+  entry.platform = "other";
+  row.hass = hass;
+  assert.deepEqual(icons(), ["mdi:arrow-up", "mdi:stop", "mdi:star", "mdi:arrow-down"]);
   assert.deepEqual(calls, []);
 });
