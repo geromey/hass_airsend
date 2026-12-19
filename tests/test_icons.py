@@ -46,8 +46,8 @@ def test_every_icon_is_in_the_script() -> None:
 
 @pytest.mark.parametrize(
     ("position", "state"),
-    [(0, "closed"), (1, "ventilation"), (7, "ventilation"), (8, "partial"),
-     (99, "partial"), (100, "open")],
+    [(0, "closed"), (1, "ventilation"), (7, "ventilation"), (8, "10"), (38, "40"),
+     (99, "90"), (100, "open")],
 )
 @pytest.mark.parametrize("kind", ["shutter", "window"])
 async def test_measured_position(hass, addon, position, state, kind) -> None:
@@ -57,12 +57,18 @@ async def test_measured_position(hass, addon, position, state, kind) -> None:
     assert _icon(hass) == f"airsend:{kind}-{state}"
 
 
-async def test_moving_cover_keeps_the_arrows(hass, addon) -> None:
-    mock_restore_cache(hass, [State(ENTITY, "open", {"current_position": 50})])
+@pytest.mark.parametrize(
+    ("start", "service", "icon"),
+    [(50, "open_cover", "50"), (3, "open_cover", "10"), (0, "open_cover", "closed"),
+     (100, "close_cover", "open")],
+)
+async def test_moving_cover_shows_its_level(hass, addon, start, service, icon) -> None:
+    mock_restore_cache(hass, [State(ENTITY, "open", {"current_position": start})])
     await _setup(hass, IO, position={"controller": "910203", "motor": "010209"})
-    await _call(hass, "open_cover")
-    assert hass.states.get(ENTITY).state == "opening"
-    assert _icon(hass) is None
+    await _call(hass, service)
+    assert hass.states.get(ENTITY).state in ("opening", "closing")
+    assert _icon(hass) == f"airsend:shutter-{icon}"
+
 
 
 async def test_profalux_follows_the_last_command(hass, addon) -> None:

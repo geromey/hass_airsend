@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 704 152" width="1056" height="228" font-family="sans-serif" font-size="9" text-anchor="middle" fill="#2196f3">
+<title>Opening levels of shutters and roof windows</title>
+<path transform="translate(8 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6ZM6 19h12v1H6Z"/>
+<path transform="translate(8 80) scale(2)" d="M10 3H23L16 21H3ZM11.4 5L6 19H14.6L20 5ZM13 8h2l-3 4h-2ZM16 9h2l-5 6h-2Z"/>
+<text x="32" y="64" fill="#777">0%</text><text x="32" y="140" fill="#777">0%</text>
+<path transform="translate(72 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 16.7h12v2H6ZM6 13.7h12v2H6ZM6 10.7h12v2H6ZM6 7.7h12v2H6Z"/>
+<path transform="translate(72 80) scale(2)" d="M10 3H23L15.17 18.1H2.17ZM11.16 5L5.41 16.1H14.01L19.76 5ZM4.13 18.1H6.35L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="96" y="64" fill="#777">10%</text><text x="96" y="140" fill="#777">10%</text>
+<path transform="translate(136 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 15.4h12v2H6ZM6 12.4h12v2H6ZM6 9.4h12v2H6ZM6 7h12v1.4H6Z"/>
+<path transform="translate(136 80) scale(2)" d="M10 3H23L14.91 17.2H1.91ZM11.06 5L5.25 15.2H13.85L19.66 5ZM4.48 17.2H6.69L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="160" y="64" fill="#777">20%</text><text x="160" y="140" fill="#777">20%</text>
+<path transform="translate(200 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 14.1h12v2H6ZM6 11.1h12v2H6ZM6 8.1h12v2H6Z"/>
+<path transform="translate(200 80) scale(2)" d="M10 3H23L14.66 16.3H1.66ZM10.95 5L5.11 14.3H13.71L19.55 5ZM4.83 16.3H7.04L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="224" y="64" fill="#777">30%</text><text x="224" y="140" fill="#777">30%</text>
+<path transform="translate(264 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 12.8h12v2H6ZM6 9.8h12v2H6ZM6 7h12v1.8H6Z"/>
+<path transform="translate(264 80) scale(2)" d="M10 3H23L14.4 15.4H1.4ZM10.81 5L4.99 13.4H13.59L19.41 5ZM5.18 15.4H7.39L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="288" y="64" fill="#777">40%</text><text x="288" y="140" fill="#777">40%</text>
+<path transform="translate(328 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 11.5h12v2H6ZM6 8.5h12v2H6ZM6 7h12v0.5H6Z"/>
+<path transform="translate(328 80) scale(2)" d="M10 3H23L14.14 14.5H1.14ZM10.66 5L4.88 12.5H13.48L19.26 5ZM5.53 14.5H7.74L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="352" y="64" fill="#777">50%</text><text x="352" y="140" fill="#777">50%</text>
+<path transform="translate(392 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 10.2h12v2H6ZM6 7.2h12v2H6Z"/>
+<path transform="translate(392 80) scale(2)" d="M10 3H23L14 13.6H1ZM10.5 5L4.9 11.6H13.5L19.1 5ZM5.88 13.6H8.08L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="416" y="64" fill="#777">60%</text><text x="416" y="140" fill="#777">60%</text>
+<path transform="translate(456 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 8.9h12v2H6ZM6 7h12v0.9H6Z"/>
+<path transform="translate(456 80) scale(2)" d="M10 3H23L14 12.7H1ZM10.34 5L5.06 10.7H13.66L18.94 5ZM6.23 12.7H8.43L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="480" y="64" fill="#777">70%</text><text x="480" y="140" fill="#777">70%</text>
+<path transform="translate(520 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7.6h12v2H6Z"/>
+<path transform="translate(520 80) scale(2)" d="M10 3H23L14 11.8H1ZM10.15 5L5.25 9.8H13.85L18.75 5ZM6.58 11.8H8.78L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="544" y="64" fill="#777">80%</text><text x="544" y="140" fill="#777">80%</text>
+<path transform="translate(584 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v1.3H6Z"/>
+<path transform="translate(584 80) scale(2)" d="M10 3H23L14 10.9H1ZM9.92 5L5.48 8.9H14.08L18.52 5ZM6.93 10.9H9.12L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="608" y="64" fill="#777">90%</text><text x="608" y="140" fill="#777">90%</text>
+<path transform="translate(648 4) scale(2)" d="M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z"/>
+<path transform="translate(648 80) scale(2)" d="M10 3H23L14 10H1ZM9.63 5L5.77 8h8.6L18.23 5ZM7.28 10H9.48L6 19H14.6L21 3H23L16 21H3Z"/>
+<text x="672" y="64" fill="#777">100%</text><text x="672" y="140" fill="#777">100%</text>
+</svg>

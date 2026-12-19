@@ -178,7 +178,11 @@ Shutters and roof windows have an icon for each state:
 ![Open, partly open, ventilation and closed, for a shutter and a roof window](img/cover-icons.svg)
 
 * With a [two-way position](docs/two-way-io.md), the icon follows the motor: closed at
-  0%, ventilation up to 7%, partly open up to 99%, then open.
+  0%, ventilation up to 7%, then the nearest of nine opening levels from 10 to 90%,
+  then open at 100%. During a movement, the level follows the position estimated
+  every second, from the first percent.
+
+  ![Opening levels from 0 to 100%, for a shutter and a roof window](img/cover-levels.svg)
 * Profalux covers follow the last command. The favorite position and **Stop** show the
   partly open icon.
 * AOK shades without position feedback (channel 880, type 4098) also use the shutter

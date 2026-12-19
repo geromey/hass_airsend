@@ -28,6 +28,45 @@ const ICONS = {
   "window-closed":
     "M10 3H23L16 21H3ZM11.4 5L6 19H14.6L20 5ZM13 8h2l-3 4h-2ZM16 9h2l-5 6h-2Z",
 };
+
+// Opening levels from 10 to 90 %, shown while a cover read in two-way moves.
+// 0 and 100 % are the closed and open icons.
+const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+const num = (value) => String(Math.round(value * 100) / 100);
+
+// The curtain comes down from the box. Its bottom slat is always whole.
+function shutterLevel(level) {
+  const bottom = 7 + 13 * (100 - level) / 100;
+  let path = "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z";
+  for (let low = bottom; low - 7 >= 0.5; low -= 3) {
+    const top = Math.max(7, low - 2);
+    path += `M6 ${num(top)}h12v${num(low - top)}H6Z`;
+  }
+  return path;
+}
+
+// The sash turns on its top edge. Its bottom edge rises from 21 (closed) to
+// 10 (open), and already to 18.1 at 10 % so that a small opening shows.
+function windowLevel(level) {
+  const b = 19 - 9 * level / 100;
+  const left = b <= 14 ? 1 : 1 + 2 * (b - 14) / 7;
+  const right = left + 13;
+  const sashLeft = (y) => 10 + (left - 10) * (y - 3) / (b - 3);
+  const sashRight = (y) => 23 + (right - 23) * (y - 3) / (b - 3);
+  const glass = b - 2;
+  // Sash with its glass, then the frame below it
+  return `M10 3H23L${num(right)} ${num(b)}H${num(left)}Z` +
+    `M${num(sashLeft(5) + 2.2)} 5L${num(sashLeft(glass) + 2.2)} ${num(glass)}` +
+    `H${num(sashRight(glass) - 2.2)}L${num(sashRight(5) - 2.2)} 5Z` +
+    `M${num(10 - 7 * (b - 3) / 18)} ${num(b)}H${num(11.4 - 5.4 * (b - 5) / 14)}` +
+    "L6 19H14.6L21 3H23L16 21H3Z";
+}
+
+for (const level of LEVELS) {
+  ICONS[`shutter-${level}`] = shutterLevel(level);
+  ICONS[`window-${level}`] = windowLevel(level);
+}
+
 window.customIcons = window.customIcons || {};
 window.customIcons.airsend = {
   getIcon: async (name) => ({ path: ICONS[name], viewBox: "0 0 24 24" }),
@@ -51,13 +90,6 @@ function findIntermediate(hass, cover) {
       button.entity_id.startsWith("button.") &&
       Object.hasOwn(STORED, button.translation_key)
   )?.entity_id;
-}
-
-// Same thresholds as the icons of the integration.
-function positionIcon(shape, opening) {
-  const state = opening >= 99.5 ? "open" : opening < 0.5 ? "closed" :
-    opening <= 7 ? "ventilation" : "partial";
-  return `airsend:${shape}-${state}`;
 }
 
 function storedIcon(hass, button) {
@@ -145,13 +177,7 @@ class AirSendCoverRow extends HTMLElement {
     const measured = platform && platform !== "airsend" && kind === "shutter" &&
       !attrs?.assumed_state && ["open", "closed"].includes(state?.state) &&
       Number.isFinite(attrs.current_position);
-    // During a movement, the integration estimates the opening every second.
-    const moving = (kind === "shutter" || kind === "window") &&
-      ["opening", "closing"].includes(state?.state) && Number.isFinite(attrs.current_position);
-    if (!this._config.icon && moving) {
-      const icon = positionIcon(kind, attrs.current_position);
-      if (this._row.config.icon !== icon) this._row.config = { ...this._config, icon };
-    } else if (!this._config.icon && measured) {
+    if (!this._config.icon && measured) {
       const position = attrs.current_position;
       const suffix = position === 0 ? "closed" : position === 100 ? "open" : "partial";
       const icon = `airsend:shutter-${suffix}`;

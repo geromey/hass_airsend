@@ -163,7 +163,9 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     def icon(self) -> str | None:
         """Return an icon of the dashboard script, or None for the usual one.
 
-        Arrows remain while the cover moves. Other kinds of covers keep their icon.
+        A cover read in two-way shows its opening level, every 10 %, even
+        while it moves. Arrows remain on the others while they move. Other
+        kinds of covers keep their icon.
         """
         if self.entity_id is None:  # Read by Home Assistant before the entity is added
             return None
@@ -175,7 +177,14 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if kind not in (CoverDeviceClass.SHUTTER, CoverDeviceClass.WINDOW):
             return None
         closed, position = self.is_closed, self.current_cover_position
-        if closed is None or self.is_opening or self.is_closing:
+        moving = self.is_opening or self.is_closing
+        if self._tracker and position is not None:
+            if position in (0, 100):
+                return f"airsend:{kind.value}-{'closed' if position == 0 else 'open'}"
+            if moving or position > VENTILATION:
+                level = min(90, max(10, int(position / 10 + 0.5) * 10))
+                return f"airsend:{kind.value}-{level}"
+        if closed is None or moving:
             return None
         if closed:
             state = "closed"

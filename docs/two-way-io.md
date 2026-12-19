@@ -189,7 +189,8 @@ devices:
   not report its movement leaves the estimate going. If the readings fail, the
   last estimate stays, with `position_stale` and `position_estimated` at
   `true`, until the next successful reading. The details of the cover and the
-  dashboard follow the estimate, and the AirSend cover row shows its icon.
+  dashboard follow the estimate, and the icon shows the nearest opening level,
+  every 10%.
   Four more attributes describe the estimated travel.
 
   | Attribute | Content |

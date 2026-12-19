@@ -201,9 +201,9 @@ test("the icons are given to Home Assistant", async () => {
   });
   const { getIcon, getIconList } = window.customIcons.airsend;
   const names = (await getIconList()).map((icon) => icon.name);
-  assert.equal(names.length, 8);
+  assert.equal(names.length, 26);
   const paths = await Promise.all(names.map(async (name) => (await getIcon(name)).path));
-  assert.equal(new Set(paths).size, 8);
+  assert.equal(new Set(paths).size, 26);
   for (const path of paths) assert.match(path, /^M[-\d .A-Za-z]+Z$/);
 });
 
@@ -440,28 +440,26 @@ test("a non-AirSend shade shows a reported position and clears it when unavailab
   }
 });
 
-test("a moving shutter shows its estimated opening in the icon, then the measurement", () => {
+test("the row keeps the level icon of a moving shutter", () => {
   const { cover, state, hass } = home("none");
   const row = new (load("\nAirSendCoverRow"))();
   row.setConfig({ entity: cover });
   Object.assign(state, { state: "opening" });
-  Object.assign(state.attributes, { current_position: 25, position_estimated: true });
+  Object.assign(state.attributes, { current_position: 38, icon: "airsend:shutter-40" });
   row.hass = hass;
   assert.equal(row.children.length, 1);
-  const [entityRow] = row.children;
-  assert.equal(entityRow.config.icon, "airsend:shutter-partial");
-  state.attributes.current_position = 100;
-  row.hass = hass;
-  assert.equal(entityRow.config.icon, "airsend:shutter-open");
-  // Reading at rest: the usual icon of the entity.
-  Object.assign(state, { state: "open" });
-  Object.assign(state.attributes, { position_stale: false, position_estimated: false });
-  row.hass = hass;
-  assert.equal(entityRow.config.icon, undefined);
+  assert.equal(row.children[0].config.icon, undefined);
 });
 
-test("the icon thresholds match the integration", () => {
-  const { positionIcon } = load("\n({ positionIcon })");
-  assert.deepEqual([100, 50, 7, 0].map((o) => positionIcon("window", o)),
-    ["airsend:window-open", "airsend:window-partial", "airsend:window-ventilation", "airsend:window-closed"]);
+test("every opening level has an icon between closed and open", async () => {
+  const { ICONS } = load("\n({ ICONS })");
+  for (const kind of ["shutter", "window"]) {
+    const levels = [10, 20, 30, 40, 50, 60, 70, 80, 90].map((level) => ICONS[`${kind}-${level}`]);
+    assert.ok(levels.every((path) => /^M[\d.HLMVZhlqvz -]+$/.test(path)), kind);
+    assert.equal(new Set(levels).size, 9);
+    assert.ok(!levels.includes(ICONS[`${kind}-open`]) && !levels.includes(ICONS[`${kind}-closed`]));
+  }
+  // The shutter curtain gets shorter as the shutter opens.
+  const slats = (path) => (path.match(/M6 /g) || []).length;
+  assert.deepEqual([10, 50, 90].map((level) => slats(ICONS[`shutter-${level}`])), [4, 3, 1]);
 });
