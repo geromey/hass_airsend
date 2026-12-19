@@ -1,5 +1,5 @@
 /**
- * Entities card row: up, stop, stored position and down on one line.
+ * Entities card row: optional preset, open, stop and close on one line.
  *
  *   - type: custom:airsend-cover-row
  *     entity: cover.bedroom
@@ -35,6 +35,7 @@ window.customIcons.airsend = {
 };
 
 const UNAVAILABLE = "unavailable";
+const CHANNEL_AOK = 880;
 const PRESET_KEY = "intermediate_position";
 // Buttons added to the controls, with the label of the cover dialog.
 const STORED = { [PRESET_KEY]: "Favorite", ventilation: "Ventilation" };
@@ -81,28 +82,30 @@ class AirSendCoverRow extends HTMLElement {
       this._config.intermediate_name || this._hass.entities?.[intermediate]?.name;
     const controls = document.createElement("div");
     controls.style.cssText = "display:flex;flex:none;white-space:nowrap";
-    const shape = kind === "profalux" ? "shutter" : kind;
+    controls.style.cssText += ";--ha-icon-button-size:clamp(40px, 20vw - 36px, 48px)";
+    const shape = kind && (kind === "window" ? "window" : "shutter");
     const open = shape ? `airsend:${shape}-open` : "mdi:arrow-up";
     const close = shape ? `airsend:${shape}-closed` : "mdi:arrow-down";
     const preset = kind === "profalux" ? "favorite" : kind === "window" ? "ventilation" : null;
     const icon = preset === "favorite" ? "airsend:shutter-partial" :
       preset === "ventilation" ? "airsend:window-ventilation" : storedIcon(this._hass, intermediate);
     this._buttons = [
+      [null, "Intermediate position", icon, "button", "press", intermediate, preset],
       ["ui.card.cover.open_cover", "Open", open, "cover", "open_cover", entity, "open"],
       ["ui.card.cover.stop_cover", "Stop", "mdi:stop", "cover", "stop_cover", entity, null],
-      [null, "Intermediate position", icon, "button", "press", intermediate, preset],
       ["ui.card.cover.close_cover", "Close", close, "cover", "close_cover", entity, "close"],
     ].filter(([, , , , , target]) => target).map(([key, fallback, icon, domain, service, target, action]) => {
       const button = document.createElement("ha-icon-button");
       button.label =
         (key ? this._hass.localize(key) : intermediateName) || fallback;
       button.title = button.label;
+      if (target === intermediate) button.style.marginInlineEnd = "8px";
       const image = document.createElement("ha-icon");
       image.icon = icon;
       button.append(image);
       button.addEventListener("click", (event) => {
         event.stopPropagation();
-        this._hass.callService(domain, service, { entity_id: target });
+        if (!button.disabled) this._hass.callService(domain, service, { entity_id: target });
       });
       controls.append(button);
       return { button, image, target, action };
@@ -121,17 +124,30 @@ class AirSendCoverRow extends HTMLElement {
     const state = this._hass.states[entity];
     const button = this._hass.entities?.[intermediate];
     const key = button?.platform === "airsend" && button.translation_key;
-    const tracked = this._hass.entities?.[entity]?.platform === "airsend" &&
-      state?.attributes.position_stale !== undefined;
+    const attrs = state?.attributes;
     const kind = key === PRESET_KEY ? "profalux" : key === "ventilation" ? "window" :
-      !intermediate && tracked ? "shutter" : null;
+      intermediate ? null : attrs?.device_class === "window" ? "window" :
+      attrs?.channel?.id === CHANNEL_AOK && attrs.current_position == null ? "shade" : "shutter";
     if (!this._row || intermediate !== this._intermediate || kind !== this._kind) {
       this._intermediate = intermediate;
       this._kind = kind;
       this._build(intermediate, kind);
     }
+    // A non-AirSend shade can report a position without our freshness attribute.
+    const platform = this._hass.entities?.[entity]?.platform;
+    const measured = platform && platform !== "airsend" && kind === "shutter" &&
+      !attrs?.assumed_state && ["open", "closed"].includes(state?.state) &&
+      Number.isFinite(attrs.current_position);
+    if (!this._config.icon && measured) {
+      const position = attrs.current_position;
+      const suffix = position === 0 ? "closed" : position === 100 ? "open" : "partial";
+      const icon = `airsend:shutter-${suffix}`;
+      if (this._row.config.icon !== icon) this._row.config = { ...this._config, icon };
+    } else if (this._row.config !== this._config) {
+      this._row.config = this._config;
+    }
     this._row.hass = this._hass;
-    const current = kind && currentAction(state, kind);
+    const current = kind && currentAction(state, kind, measured);
     for (const { button, image, target, action } of this._buttons) {
       button.disabled = !available(this._hass, target);
       const selected = !button.disabled && !!action && action === current;
@@ -198,12 +214,16 @@ function silenceSwitch(hass, cover) {
   )?.entity_id;
 }
 
-// A Profalux preset is a command, never an opening percentage.
-function currentAction(state, kind) {
+// One-way covers remember a command, never a measured opening percentage.
+function currentAction(state, kind, measured = false) {
   if (!state || !["open", "closed"].includes(state.state)) return undefined;
   const attrs = state.attributes;
   if (kind === "profalux") return attrs.last_command;
-  if (attrs.position_stale !== false) return undefined;
+  if (kind === "shade") {
+    // Older versions only saved the assumed open/closed state.
+    return attrs.last_command ?? (state.state === "closed" ? "close" : "open");
+  }
+  if (!measured && attrs.position_stale !== false) return undefined;
   switch (attrs.current_position) {
     case 100: return "open";
     case 50: return "half";

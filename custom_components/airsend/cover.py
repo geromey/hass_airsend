@@ -18,12 +18,14 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import DOMAIN
 from .coordinator import AirSendCoordinator
-from .device import CHANNEL_IO, CHANNEL_PROFALUX, TransferResult
+from .device import CHANNEL_IO, TransferResult
 from .io2w import Io2wError
 from .position import PositionTracker
 from .window import Result, refusal_code
 
 _LOGGER = logging.getLogger(DOMAIN)
+
+CHANNEL_AOK = 880
 
 # Highest opening shown as ventilation, in percent.
 VENTILATION = 7
@@ -61,6 +63,9 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 self._attr_device_class = CoverDeviceClass(device_class)
             except ValueError:
                 _LOGGER.error("Unknown device_class of '%s': %s", self._device.name, device_class)
+        self._remember_command = self._device.has_intermediate_position or (
+            self._device.channel.get("id") == CHANNEL_AOK and not self._device.is_cover_with_position
+        )
         self._last_command: str | None = None
         self._tracker: PositionTracker | None = None
         if self._device.position_config is not None:
@@ -105,7 +110,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     @property
     def extra_state_attributes(self):
         attrs = self._device.extra_state_attributes or {}
-        if self._device.has_intermediate_position and self._last_command:
+        if self._remember_command and self._last_command:
             attrs = {**attrs, "last_command": self._last_command}
         if self._device.is_inverted:
             attrs = {**attrs, "inverted": True}
@@ -154,7 +159,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         kind = self.device_class
         if self.coordinator.window:
             kind = CoverDeviceClass.WINDOW
-        elif kind is None and self._device.channel.get("id") in (CHANNEL_PROFALUX, CHANNEL_IO):
+        elif kind is None and (self._remember_command or self._device.channel.get("id") == CHANNEL_IO):
             kind = CoverDeviceClass.SHUTTER
         if kind not in (CoverDeviceClass.SHUTTER, CoverDeviceClass.WINDOW):
             return None
@@ -163,7 +168,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             return None
         if closed:
             state = "closed"
-        elif self._device.has_intermediate_position:
+        elif self._remember_command:
             # No position: after a stop, the motor can be anywhere
             state = "partial" if self._last_command in ("favorite", "stop") else "open"
         elif position is None or position == 100:
@@ -181,7 +186,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if self._tracker:
             position = self._tracker.position
             return None if position is None else position == 0
-        if self._device.has_intermediate_position:
+        if self._remember_command:
             return self._closed
         if self._device.is_async and self._hass:
             component = self._hass.states.get(self.entity_id)
@@ -207,11 +212,13 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 self._closed = True
             elif last_state.state == 'open':
                 self._closed = False
+        if self._remember_command and last_state and last_state.state in ("open", "closed"):
+            command = last_state.attributes.get("last_command")
+            if command in ("open", "close", "stop") or (
+                command == "favorite" and self._device.has_intermediate_position
+            ):
+                self._last_command = command
         if self._device.has_intermediate_position:
-            if last_state and last_state.state in ("open", "closed"):
-                command = last_state.attributes.get("last_command")
-                if command in ("open", "close", "favorite", "stop"):
-                    self._last_command = command
             self.async_on_remove(
                 async_dispatcher_connect(
                     self.hass, self._device.signal_intermediate, self._intermediate_sent

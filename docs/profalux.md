@@ -36,7 +36,7 @@ position** button remains available.
 ## Optional: show it on the same line as the cover
 
 Home Assistant shows the button on its own line. The integration also provides a
-row that puts it next to STOP. There is no file to copy and no resource to add:
+row that puts it before the standard controls. There is no file to copy and no resource to add:
 use the row in an **Entities** card.
 
 ```yaml
@@ -46,8 +46,9 @@ entities:
     entity: cover.bedroom
 ```
 
-The row uses the same shutter icons as the dialog for **Open**, **Favorite**
-and **Close**. **Stop** keeps its square icon between **Open** and **Favorite**.
+The row shows **Favorite** first, followed by **Open**, **Stop** and **Close**.
+The last three controls line up with rows that have no preset. The icons match
+the dialog, including the square for **Stop**.
 The row highlights the last commanded preset in the theme's primary color.
 After **Stop**, all three icons return to their normal color.
 

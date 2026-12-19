@@ -168,7 +168,7 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 | `bind` | Channel ID to bind for incoming RF messages |
 | `refresh` | Poll interval in seconds (default: 300). Covers also use it to re-check reachability, and retry every 30 s while the bridge looks down so entities recover on their own |
 | `invert` | Give possibility to reverse command UP/DOWN as DOWN/UP |
-| `device_class` | Kind of cover, such as `shutter`, `window` or `awning`. Covers that use Profalux or io-homecontrol get [shutter icons](#icons-of-the-covers) without it |
+| `device_class` | Kind of cover, such as `shutter`, `window` or `awning`. Covers that use Profalux, AOK or io-homecontrol get [shutter icons](#icons-of-the-covers) without it |
 | `position` | Read the real position of a [two-way io-homecontrol cover](docs/two-way-io.md#addresses-in-airsendyaml) |
 
 ## Icons of the covers
@@ -181,6 +181,12 @@ Shutters and roof windows have an icon for each state:
   0%, ventilation up to 7%, partly open up to 99%, then open.
 * Profalux covers follow the last command. The favorite position and **Stop** show the
   partly open icon.
+* AOK shades without position feedback (channel 880, type 4098) also use the shutter
+  icons. The [dashboard row](docs/profalux.md#optional-show-it-on-the-same-line-as-the-cover)
+  highlights **Open** or **Close** based on the last command sent by Home Assistant.
+  Until the first command after upgrading, it uses the previous assumed state.
+  **Stop** shows the partly open icon and clears the highlight. A separate remote
+  can move the shade without updating Home Assistant.
 * Other covers are only open or closed.
 
 Profalux and io-homecontrol covers get the shutter icons, and two-way roof windows the

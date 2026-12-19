@@ -1,5 +1,6 @@
 """Tests for the icons of the covers."""
 import re
+from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, State
 import pytest
@@ -10,12 +11,13 @@ except ImportError:  # older Home Assistant
     from pytest_homeassistant_custom_component.common import mock_restore_cache
 
 from custom_components.airsend import dashboard
+from custom_components.airsend.device import Device, TransferResult
 
 from .conftest import make_entry
 
 ENTITY = "cover.bedroom"
 SPURL = "sp://0123456789abcdef@192.0.2.1"  # 16 characters: needed by the two-way link
-PROFALUX, IO, OTHER = 25455, 26848, 880
+PROFALUX, IO, AOK, OTHER = 25455, 26848, 880, 3000
 
 
 async def _setup(hass: HomeAssistant, channel: int, **options) -> None:
@@ -100,3 +102,27 @@ async def test_unknown_device_class(hass, addon, caplog) -> None:
     assert "Unknown device_class" in caplog.text
     await _call(hass, "close_cover")
     assert _icon(hass) == "airsend:shutter-closed"
+
+
+@pytest.mark.parametrize("invert", [False, True])
+async def test_aok_remembers_commands_without_a_position(hass, addon, invert) -> None:
+    await _setup(hass, AOK, invert=invert)
+    assert _icon(hass) is None
+    for command, icon in (("open", "open"), ("close", "closed"), ("stop", "partial")):
+        await _call(hass, f"{command}_cover")
+        state = hass.states.get(ENTITY)
+        assert state.attributes["last_command"] == command
+        assert state.state == ("closed" if command == "close" else "open")
+        assert "current_position" not in state.attributes
+        assert _icon(hass) == f"airsend:shutter-{icon}"
+    assert not hass.states.async_entity_ids("button")
+
+
+async def test_aok_restores_stop_and_ignores_failed_commands(hass, addon) -> None:
+    mock_restore_cache(hass, [State(ENTITY, "open", {"last_command": "stop"})])
+    await _setup(hass, AOK)
+    assert _icon(hass) == "airsend:shutter-partial"
+    with patch.object(Device, "async_transfer", return_value=TransferResult.SERVER_ERROR):
+        await _call(hass, "close_cover")
+    assert hass.states.get(ENTITY).attributes["last_command"] == "stop"
+    assert _icon(hass) == "airsend:shutter-partial"

@@ -81,20 +81,21 @@ const CASES = [
 ];
 
 for (const [key, name, icon, label, presets] of CASES) {
-  test(`${key}: the row shows its button between stop and down`, () => {
+  test(`${key}: the row puts the preset before the aligned open, stop and close controls`, () => {
     const { calls, cover, button, hass } = home(key, name, icon);
     const row = new (load("\nAirSendCoverRow"))();
     row.setConfig({ entity: cover });
     row.hass = hass;
     const buttons = row.children[0].children[0].children;
     assert.deepEqual(buttons.map((b) => b.children[0].icon), presets ?
-      ["airsend:shutter-open", "mdi:stop", "airsend:shutter-partial", "airsend:shutter-closed"] :
-      ["airsend:window-open", "mdi:stop", "airsend:window-ventilation", "airsend:window-closed"]);
-    assert.equal(buttons[2].title, name);
+      ["airsend:shutter-partial", "airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"] :
+      ["airsend:window-ventilation", "airsend:window-open", "mdi:stop", "airsend:window-closed"]);
+    assert.equal(buttons[0].title, name);
+    assert.equal(buttons[0].style.marginInlineEnd, "8px");
     for (const control of buttons) control.dispatchEvent(new Event("click"));
     assert.deepEqual(calls, [
-      ["cover", "open_cover", cover], ["cover", "stop_cover", cover],
-      ["button", "press", button], ["cover", "close_cover", cover],
+      ["button", "press", button], ["cover", "open_cover", cover],
+      ["cover", "stop_cover", cover], ["cover", "close_cover", cover],
     ]);
   });
 
@@ -336,13 +337,13 @@ test("an explicit button uses Profalux icons only when identified as an AirSend 
   delete hass.entities[button];
   const icons = () => row.children[0].children[0].children.map(b => b.children[0].icon);
   row.hass = hass;
-  assert.deepEqual(icons(), ["mdi:arrow-up", "mdi:stop", "mdi:star", "mdi:arrow-down"]);
+  assert.deepEqual(icons(), ["mdi:star", "mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]);
   hass.entities[button] = entry;
   row.hass = hass;
-  assert.deepEqual(icons(), ["airsend:shutter-open", "mdi:stop", "airsend:shutter-partial", "airsend:shutter-closed"]);
+  assert.deepEqual(icons(), ["airsend:shutter-partial", "airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"]);
   entry.platform = "other";
   row.hass = hass;
-  assert.deepEqual(icons(), ["mdi:arrow-up", "mdi:stop", "mdi:star", "mdi:arrow-down"]);
+  assert.deepEqual(icons(), ["mdi:star", "mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]);
   assert.deepEqual(calls, []);
 });
 
@@ -382,3 +383,59 @@ for (const key of ["intermediate_position", "ventilation", "none"]) {
     assert.deepEqual(calls, []);
   });
 }
+
+test("shade rows show the last direction, with no selection after stop or on error", () => {
+  const { cover, state, hass, calls } = home("none");
+  const row = new (load("\nAirSendCoverRow"))();
+  row.setConfig({ entity: cover });
+  state.attributes = { channel: { id: 880 } };
+  for (const [status, command, selected] of [
+    ["closed", undefined, "closed"], ["open", "open", "open"], ["closed", "close", "closed"],
+    ["open", "stop", null], ["error_261", "open", null], ["unknown", "close", null],
+    ["unavailable", "open", null],
+  ]) {
+    state.state = status;
+    state.attributes.last_command = command;
+    row.hass = hass;
+    const buttons = row.querySelectorAll("ha-icon-button");
+    assert.deepEqual(buttons.map(b => b.children[0].icon),
+      ["airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"]);
+    assert.deepEqual(buttons.filter(b => b.children[0].style.color).map(b => b.children[0].icon),
+      selected ? ["airsend:shutter-" + selected] : []);
+  }
+  for (const b of row.querySelectorAll("ha-icon-button")) {
+    assert.equal(b.disabled, true);
+    b.dispatchEvent(new Event("click"));
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("one-way windows keep window controls without a measured highlight or a preset", () => {
+  const { cover, state, hass } = home("none");
+  const row = new (load("\nAirSendCoverRow"))();
+  row.setConfig({ entity: cover });
+  state.attributes = { device_class: "window" };
+  row.hass = hass;
+  const icons = row.querySelectorAll("ha-icon");
+  assert.deepEqual(icons.map(i => i.icon), ["airsend:window-open", "mdi:stop", "airsend:window-closed"]);
+  assert.ok(icons.every(i => !i.style.color));
+});
+
+test("a non-AirSend shade shows a reported position and clears it when unavailable", () => {
+  const { cover, state, hass } = home("none");
+  hass.entities[cover].platform = "zha";
+  const row = new (load("\nAirSendCoverRow"))();
+  row.setConfig({ entity: cover });
+  for (const [status, value, suffix] of [
+    ["closed", 0, "closed"], ["open", 40, "partial"], ["open", 100, "open"],
+    ["unavailable", 100, null],
+  ]) {
+    state.state = status;
+    state.attributes.current_position = value;
+    row.hass = hass;
+    const icon = suffix ? "airsend:shutter-" + suffix : undefined;
+    assert.equal(row.children[0].config.icon, icon);
+    const blue = row.querySelectorAll("ha-icon").filter(i => i.style.color);
+    assert.deepEqual(blue.map(i => i.icon), suffix && value !== 40 ? [icon] : []);
+  }
+});
