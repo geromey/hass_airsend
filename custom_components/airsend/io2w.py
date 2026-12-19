@@ -12,7 +12,7 @@ transmission to reception. The usual profile is restored after each reading.
 
 Only the standard library is used and all functions are blocking.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import hashlib
 import hmac
 import logging
@@ -75,10 +75,33 @@ class Unrestored(Io2wError):
 
 @dataclass(frozen=True)
 class Position:
-    """Status reported by the motor, as percentages of closure."""
+    """Status reported by the motor, as percentages of closure.
+
+    Only the answer to a position request fills the other fields, when the
+    motor gives them. They do not take part in comparisons.
+    """
 
     closed: float | None
     target: float | None
+    moving: bool | None = field(default=None, compare=False)
+    # "full", "normal" or "low". A motor powered by the mains gives none.
+    battery: str | None = field(default=None, compare=False)
+    # Seconds before the end of the movement.
+    remaining: int | None = field(default=None, compare=False)
+    # Whether this controller sent the last command, and what kind of
+    # controller sent it.
+    last_by_hub: bool | None = field(default=None, compare=False)
+    origin: str | None = field(default=None, compare=False)
+
+
+BATTERY = {1: "low", 2: "normal", 3: "full"}
+# Command originators of io-homecontrol.
+ORIGINS = {
+    0x00: "local_user", 0x01: "user", 0x02: "rain", 0x03: "timer", 0x04: "security",
+    0x05: "ups", 0x06: "smart_controller", 0x07: "scenario", 0x08: "automatic_controller",
+    0x09: "wind", 0x0B: "load_shedding", 0x0C: "light", 0x0D: "environment",
+    0x10: "motor", 0xFE: "automatic_cycle", 0xFF: "emergency",
+}
 
 
 # --- Radio frames ---------------------------------------------------------
@@ -162,6 +185,46 @@ def parse_position(frame: bytes) -> Position:
         return raw / 512 if raw <= CLOSED else None
 
     return Position(closed=percent(13), target=percent(11))
+
+
+def parse_status(frame: bytes) -> Position:
+    """Decode the answer to the position request, with the other status fields.
+
+    The answer to a command has another layout after the positions: only
+    use this function for the answer to a position request.
+    Data: state, battery, target, position, remaining seconds, then the
+    controller that sent the last command and the kind of controller.
+    """
+    position = parse_position(frame)
+    _LOGGER.debug("Status data: %s", status_data(frame))
+    data = frame[9:]
+    remaining = int.from_bytes(data[6:8], "big") if len(data) >= 8 else None
+    last = data[8:11] if len(data) >= 12 and any(data[8:11]) else None
+    return replace(
+        position,
+        moving=not data[0] & 1,
+        battery=BATTERY.get(data[1] >> 5 & 3),
+        remaining=None if remaining == 0xFFFF else remaining,
+        last_by_hub=None if last is None else last == frame[2:5],
+        origin=None if last is None else ORIGINS.get(data[11], f"0x{data[11]:02x}"),
+    )
+
+
+def status_data(frame: bytes) -> str:
+    """Show the data of a status answer without the address it may contain.
+
+    Some motors end the answer with the address of the controller that sent
+    the last command (data bytes 8 to 10). It becomes ``hub`` when it is the
+    address of this controller and ``other`` otherwise.
+    """
+    data = frame[9:]
+    shown = [f"{byte:02x}" for byte in data[:8]]
+    if len(data) >= 11:
+        shown.append("hub" if data[8:11] == frame[2:5] else "other")
+        shown += [f"{byte:02x}" for byte in data[11:]]
+    else:
+        shown += ["??"] * len(data[8:])
+    return " ".join(shown)
 
 
 # --- Radio programs -------------------------------------------------------
@@ -455,7 +518,7 @@ def read_position(
     frame = converse(address, key, channel, job, stop, verify_memory)
     if frame is None:
         raise NoAnswer("the motor did not answer")
-    return parse_position(frame)
+    return parse_status(frame)
 
 
 def converse(address, key: bytes, channel: tuple[int, int], job, stop=None,

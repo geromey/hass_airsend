@@ -20,7 +20,7 @@ from . import DOMAIN
 from .coordinator import AirSendCoordinator
 from .device import CHANNEL_IO, TransferResult
 from .io2w import Io2wError
-from .position import PositionTracker
+from .position import PositionTracker, motor_attributes
 from .window import Result, refusal_code
 
 _LOGGER = logging.getLogger(DOMAIN)
@@ -119,6 +119,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 **attrs,
                 "position_stale": self._tracker.stale,
                 "position_updated": self._tracker.updated_at,
+                **motor_attributes(self._tracker.status),
             }
         return attrs or None
 

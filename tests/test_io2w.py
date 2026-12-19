@@ -51,6 +51,40 @@ def test_silent_motor() -> None:
     assert duo.restored and duo.closed == 1
 
 
+def test_status_data_hides_the_last_controller() -> None:
+    """The answer of a VELUX SSL shutter, with the addresses of this test."""
+    data = bytes.fromhex("05 60 c8 00 c7 55 00 00") + HUB + bytes.fromhex("01 00 00")
+    assert io2w.status_data(frame(4, data)) == "05 60 c8 00 c7 55 00 00 hub 01 00 00"
+    other = data[:8] + b"\x05\x06\x07" + data[11:]
+    assert io2w.status_data(frame(4, other)) == "05 60 c8 00 c7 55 00 00 other 01 00 00"
+    assert io2w.status_data(frame(4, data[:10])) == "05 60 c8 00 c7 55 00 00 ?? ??"
+    assert io2w.status_data(status(0x3100)) == "00 00 31 00 31 00 00 00"
+
+
+def test_status_fields() -> None:
+    """Answers read on 19 December 2026, and a moving SSL shutter from home_io_control."""
+    shutter = bytes.fromhex("05 60 00 00 00 00 00 00") + HUB + bytes.fromhex("01 00 00")
+    with FakeDuo([[frame(4, shutter)]]) as duo:
+        status = read(duo)
+    assert (status.closed, status.target, status.moving, status.battery) == (0, 0, False, "full")
+    assert (status.remaining, status.last_by_hub, status.origin) == (0, True, "user")
+
+    window = io2w.parse_status(frame(4, bytes.fromhex("05 00 c8 00 c8 00 00 00") + HUB + b"\1\0\0"))
+    assert (window.closed, window.battery, window.last_by_hub) == (100, None, True)
+
+    moving = bytes.fromhex("04 60 00 00 00 5c 00 01 05 06 07 10 00 00")
+    status = io2w.parse_status(frame(4, moving))
+    assert (status.moving, status.remaining, status.last_by_hub, status.origin) == (
+        True, 1, False, "motor")
+
+    # Short answers, and a motor that pads the last command with zeros.
+    short = io2w.parse_status(status_frame := frame(4, bytes.fromhex("05 40 00 00 00 00")))
+    assert (short.battery, short.remaining, short.last_by_hub, short.origin) == ("normal", None, None, None)
+    assert io2w.parse_position(status_frame) == short
+    padded = io2w.parse_status(frame(4, bytes.fromhex("05 20 00 00 00 00 ff ff 00 00 00 01")))
+    assert (padded.battery, padded.remaining, padded.last_by_hub) == ("low", None, None)
+
+
 def test_unknown_position() -> None:
     with FakeDuo([[status(0xF7FF)]]) as duo:
         assert read(duo) == io2w.Position(closed=None, target=None)

@@ -29,6 +29,21 @@ RETRY_DELAY = 60
 RETRIES = 3
 
 
+def motor_attributes(status: io2w.Position | None) -> dict:
+    """State attributes from the last answer of the motor, when it gave them."""
+    if status is None:
+        return {}
+    attrs = {
+        "motor_moving": status.moving,
+        "battery": status.battery,
+        "remaining_time": status.remaining,
+        "last_command_by": None if status.last_by_hub is None
+        else "this_controller" if status.last_by_hub else "other_controller",
+        "last_command_origin": status.origin,
+    }
+    return {name: value for name, value in attrs.items() if value is not None}
+
+
 class PositionTracker:
     """Read the position after each command and at regular intervals.
 
@@ -53,6 +68,8 @@ class PositionTracker:
         self.updated_at: datetime | None = None
         self.stale = True
         self.moving: str | None = None
+        # Last answer of the motor, with its battery and last command
+        self.status: io2w.Position | None = None
 
     @callback
     def start(self, position: int | None) -> None:
@@ -128,6 +145,7 @@ class PositionTracker:
             _LOGGER.info("Position of '%s' available again", self._name)
         self._failures = 0
         previous, self.position = self.position, round(100 - status.closed)
+        self.status = status
         self.updated_at = dt_util.utcnow()
         self.stale = False
         reached = status.target is not None and abs(status.target - status.closed) < 1

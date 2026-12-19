@@ -90,6 +90,20 @@ async def test_position_is_an_opening(hass, addon, motor, clock) -> None:
     )
     # No address of the two-way link in the state machine
     assert "910203" not in str(state.attributes) and "010209" not in str(state.attributes)
+    # The fake motor gives no status fields
+    assert "battery" not in state.attributes
+
+
+async def test_motor_status_attributes(hass, addon, motor, clock, monkeypatch) -> None:
+    monkeypatch.setattr(io2w, "read_position", lambda *_args, **_kwargs: Position(
+        0, 0, moving=False, battery="full", remaining=0, last_by_hub=False, origin="user"))
+    await _setup(hass)
+    await clock(11)
+    attributes = hass.states.get(ENTITY).attributes
+    assert {name: attributes.get(name) for name in (
+        "motor_moving", "battery", "remaining_time", "last_command_by", "last_command_origin")} == {
+        "motor_moving": False, "battery": "full", "remaining_time": 0,
+        "last_command_by": "other_controller", "last_command_origin": "user"}
 
 
 async def _set_position(hass, opening):

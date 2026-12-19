@@ -161,6 +161,19 @@ devices:
 * If a reading fails, the last position is kept and the attribute
   `position_stale` is `true`. `position_updated` gives the time of the last
   successful reading. The answer of the motor is not authenticated.
+* The same answer gives other attributes, kept from the last successful
+  reading. An attribute is absent when the motor does not give it.
+
+  | Attribute | Content |
+  | --- | --- |
+  | `motor_moving` | `true` while the motor reports a movement |
+  | `battery` | `full`, `normal` or `low`. This is a level, not a percentage. A motor powered by the mains gives none |
+  | `remaining_time` | Seconds before the end of the movement |
+  | `last_command_by` | `this_controller` or `other_controller`, such as a remote or a wall switch |
+  | `last_command_origin` | Kind of controller of the last command, such as `user`, `rain`, `timer` or `motor` |
+
+  On 19 December 2026, the two VELUX SSL shutters reported `full`, and the
+  roof window gave no battery level. All three answers gave the last command.
 * `spurl` must contain the IPv4 address of the box (directly or with `rhost`),
   and Home Assistant must reach it on UDP port 33863 without address translation.
 * `invert` does not apply to the position reported by the motor.
