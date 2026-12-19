@@ -53,11 +53,38 @@ function findIntermediate(hass, cover) {
   )?.entity_id;
 }
 
+// Movement estimated by the integration between two motor readings.
+function travelOf(attrs) {
+  const start = Date.parse(attrs?.travel_start);
+  const end = Date.parse(attrs?.travel_end);
+  const from = attrs?.travel_from;
+  const to = attrs?.travel_to;
+  if (![start, end, from, to].every(Number.isFinite) || end <= start) return undefined;
+  return { start, end, from, to };
+}
+
+// Estimated opening at a time, in percent, never past the target.
+function estimate(travel, now) {
+  const share = Math.min(1, Math.max(0, (now - travel.start) / (travel.end - travel.start)));
+  return travel.from + (travel.to - travel.from) * share;
+}
+
+// Same thresholds as the icons of the integration.
+function positionIcon(shape, opening) {
+  const state = opening >= 99.5 ? "open" : opening < 0.5 ? "closed" :
+    opening <= 7 ? "ventilation" : "partial";
+  return `airsend:${shape}-${state}`;
+}
+
 function storedIcon(hass, button) {
   return hass.states[button]?.attributes?.icon || "mdi:window-shutter-settings";
 }
 
 class AirSendCoverRow extends HTMLElement {
+  disconnectedCallback() {
+    this._stopTravel();
+  }
+
   setConfig(config) {
     if (!config.entity?.startsWith("cover.")) {
       throw new Error("entity must be a cover");
@@ -114,7 +141,56 @@ class AirSendCoverRow extends HTMLElement {
     this._row.setAttribute("no-secondary", "");
     this._row.config = this._config;
     this._row.append(controls);
-    this.replaceChildren(this._row);
+    // Estimated opening during a movement. Dashed: it is not a measurement.
+    this._bar = document.createElement("div");
+    this._bar.dataset.airsendTravel = "";
+    this._bar.style.cssText = "position:absolute;left:0;bottom:0;height:3px;width:0;" +
+      "display:none;background:repeating-linear-gradient(90deg,var(--primary-color) 0 6px," +
+      "transparent 6px 9px);pointer-events:none";
+    this.style.position = "relative";
+    this.style.display = "block";
+    this.replaceChildren(this._row, this._bar);
+    this._travelKey = undefined;
+  }
+
+  // Animate the bar towards the target and switch the icon as the cover moves.
+  _showTravel(travel, shape) {
+    const key = travel && `${travel.start}/${travel.end}/${travel.from}/${travel.to}`;
+    if (key === this._travelKey) return;
+    this._travelKey = key;
+    this._stopTravel();
+    const bar = this._bar;
+    if (!travel) {
+      bar.style.display = "none";
+      bar.style.transition = "none";
+      this._travelIcon = undefined;
+      return;
+    }
+    const now = Date.now();
+    bar.style.display = "block";
+    bar.style.transition = "none";
+    bar.style.width = `${estimate(travel, now)}%`;
+    bar.getBoundingClientRect?.(); // start the transition from this width
+    const left = Math.max(0, travel.end - now);
+    bar.style.transition = `width ${left / 1000}s linear`;
+    bar.style.width = `${travel.to}%`;
+    bar.title = `${Math.round(travel.to)}%`;
+    const tick = () => {
+      const opening = estimate(travel, Date.now());
+      this._travelIcon = shape && positionIcon(shape, opening);
+      if (this._row && this._travelIcon && !this._config.icon &&
+          this._row.config.icon !== this._travelIcon) {
+        this._row.config = { ...this._config, icon: this._travelIcon };
+      }
+      if (Date.now() >= travel.end) this._stopTravel();
+    };
+    tick();
+    if (Date.now() < travel.end) this._timer = setInterval(tick, 1000);
+  }
+
+  _stopTravel() {
+    if (this._timer) clearInterval(this._timer);
+    this._timer = undefined;
   }
 
   _update() {
@@ -138,7 +214,13 @@ class AirSendCoverRow extends HTMLElement {
     const measured = platform && platform !== "airsend" && kind === "shutter" &&
       !attrs?.assumed_state && ["open", "closed"].includes(state?.state) &&
       Number.isFinite(attrs.current_position);
-    if (!this._config.icon && measured) {
+    const travel = kind === "shutter" || kind === "window" ? travelOf(attrs) : undefined;
+    this._showTravel(travel, kind);
+    if (!this._config.icon && travel && this._travelIcon) {
+      if (this._row.config.icon !== this._travelIcon) {
+        this._row.config = { ...this._config, icon: this._travelIcon };
+      }
+    } else if (!this._config.icon && measured) {
       const position = attrs.current_position;
       const suffix = position === 0 ? "closed" : position === 100 ? "open" : "partial";
       const icon = `airsend:shutter-${suffix}`;

@@ -22,7 +22,8 @@ SESSION = 0x12
 def status(closed: int, target: int | None = None, source: bytes = MOTOR) -> bytes:
     """Build the 0x04 answer of a motor."""
     target = closed if target is None else target
-    data = bytes([0, 0]) + target.to_bytes(2, "big") + closed.to_bytes(2, "big") + bytes(2)
+    state = 0x05 if target == closed else 0x04  # bit 0: stopped
+    data = bytes([state, 0]) + target.to_bytes(2, "big") + closed.to_bytes(2, "big") + bytes(2)
     return frame(4, data, source)
 
 

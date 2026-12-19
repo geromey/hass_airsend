@@ -154,16 +154,28 @@ async def test_slider_does_not_invent_a_position(hass, addon, motor, clock) -> N
     assert hass.states.get(ENTITY).attributes["current_position"] == 40
 
 
-async def test_slider_keeps_the_last_reading_on_failure(hass, addon, motor, clock) -> None:
-    motor.results = [(0, 0), io2w.NoAnswer("no answer")]
+async def test_slider_keeps_the_last_reading_on_failure(
+    hass, addon, motor, clock, monkeypatch
+) -> None:
+    motor.results = [(0, 0)] + [io2w.NoAnswer("no answer")] * 3
     await _setup(hass)
     await clock(11)
     await _set_position(hass, 62)
-    await clock(11)
+    await clock(5)
+    # A moving shutter misses requests: the estimate goes on, the reading is stale.
+    state = hass.states.get(ENTITY)
+    assert state.state == "closing"
+    assert state.attributes["current_position"] == 100
+    assert state.attributes["position_stale"] is True
+    assert (state.attributes["travel_from"], state.attributes["travel_to"]) == (100, 62)
+    # Long after the expected end, the last reading stays without an estimate.
+    monkeypatch.setattr(position, "TRAVEL_MARGIN", -3600)
+    await clock(3)
     state = hass.states.get(ENTITY)
     assert state.state == "open"
     assert state.attributes["current_position"] == 100
     assert state.attributes["position_stale"] is True
+    assert "travel_to" not in state.attributes
 
 
 async def test_legacy_position_cover_still_inverts_the_level(hass, addon) -> None:
@@ -322,3 +334,103 @@ async def test_slow_shutter_repeats_old_position_until_arrival(hass, addon, moto
     await clock(11)
     assert hass.states.get(ENTITY).attributes["current_position"] == 100
     assert hass.states.get(ENTITY).state == "open"
+
+
+@pytest.fixture
+def frozen(hass: HomeAssistant, freezer):
+    """Advance the clock of the travels too."""
+    async def advance(seconds: float) -> None:
+        freezer.tick(timedelta(seconds=seconds))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    return advance
+
+
+def _travel(state) -> tuple[float, float, float]:
+    attrs = state.attributes
+    seconds = (dt_util.parse_datetime(attrs["travel_end"])
+               - dt_util.parse_datetime(attrs["travel_start"])).total_seconds()
+    return attrs["travel_from"], attrs["travel_to"], round(seconds, 1)
+
+
+async def test_motor_movement_gives_the_travel_and_the_speed(
+    hass, addon, motor, frozen, hass_storage
+) -> None:
+    motor.results = [
+        (100.0, 100.0, False), (90.0, 0.0, True), (48.0, 0.0, True), (0.0, 0.0, True),
+        (0.0, 0.0, False),
+    ]
+    await _setup(hass)
+    await frozen(11)
+    await _call(hass, "open_cover")
+    state = hass.states.get(ENTITY)
+    # Estimated from the last reading at the default speed, before any answer.
+    assert state.state == "opening"
+    assert _travel(state) == (0, 100, round(100 / position.DEFAULT_SPEEDS["shutter"]["normal"], 1))
+    await frozen(5)
+    state = hass.states.get(ENTITY)
+    assert (state.attributes["current_position"], state.attributes["position_stale"]) == (10, False)
+    assert _travel(state)[:2] == (10, 100)
+    # More than MID_TRAVEL seconds left: the next reading is halfway.
+    await frozen(21)
+    state = hass.states.get(ENTITY)
+    assert state.attributes["current_position"] == 52
+    # 42 % in 21 s: half of the measurement goes into the learned speed.
+    speed = round((position.DEFAULT_SPEEDS["shutter"]["normal"] + 2.0) / 2, 3)
+    assert _travel(state) == (52, 100, round(48 / speed, 1))
+    await frozen(position.SAVE_DELAY + 1)
+    assert list(hass_storage[position.SPEED_STORE]["data"].values()) == [{"normal": speed}]
+    # Just after the expected end, then the stop reported a little later.
+    await frozen(15)
+    state = hass.states.get(ENTITY)
+    assert (state.state, state.attributes["current_position"]) == ("opening", 100)
+    assert "travel_to" not in state.attributes
+    await frozen(position.END_MARGIN + 1)
+    state = hass.states.get(ENTITY)
+    assert (state.state, state.attributes["motor_moving"]) == ("open", False)
+    reads = motor.reads
+    await frozen(120)
+    assert motor.reads == reads
+
+
+async def test_movement_from_elsewhere_uses_the_remaining_time(hass, addon, motor, frozen) -> None:
+    motor.results = [(100.0, 100.0, False), (50.0, 0.0, True, None, 25)]
+    assert await async_setup_component(hass, "homeassistant", {})
+    await _setup(hass)
+    await frozen(11)
+    await hass.services.async_call(
+        "homeassistant", "update_entity", {"entity_id": ENTITY}, blocking=True
+    )
+    await frozen(1)
+    state = hass.states.get(ENTITY)
+    assert state.state == "opening"
+    assert _travel(state) == (50, 100, 25.0)
+
+
+async def test_learned_speed_is_used_for_the_next_command(hass, addon, motor, frozen, hass_storage) -> None:
+    hass_storage[position.SPEED_STORE] = {
+        "version": 1, "key": position.SPEED_STORE,
+        "data": {"26848_123456789": {"normal": 4.0}},
+    }
+    motor.results = [(100.0, 100.0, False)]
+    await _setup(hass)
+    await frozen(11)
+    await _call(hass, "open_cover")
+    assert _travel(hass.states.get(ENTITY)) == (0, 100, 25.0)
+
+
+async def test_readings_without_answer_are_spaced_while_moving(hass, addon, motor, frozen) -> None:
+    motor.results = [(100.0, 100.0, False)] + [io2w.Io2wError("no answer")] * 5 + [
+        (50.0, 0.0, True)
+    ]
+    await _setup(hass)
+    await frozen(11)
+    await _call(hass, "open_cover")
+    reads = []
+    for _ in range(60):
+        await frozen(1)
+        reads.append(motor.reads)
+    # Readings at 4 s, then 2, 4, 8 and 16 s after each reading without answer.
+    times = [reads.index(count) + 1 for count in range(2, 8)]
+    assert times == [4, 6, 10, 18, 34, 34 + 16]

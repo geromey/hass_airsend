@@ -152,12 +152,21 @@ devices:
 
 * The tested shutter gives its position without asking for the two-way key, so the
   key is not needed here.
-* The position is read 10 s after OPEN, CLOSE or a slider move with a known
-  direction, and 6 s after STOP or a command with an unknown direction,
-  then every 10 s until it is stable, then at each `interval`. A movement started from another remote is only
-  seen at the next reading. `homeassistant.update_entity` reads it on demand.
+* The position is read 4 s after OPEN, CLOSE or a slider move with a known
+  direction, and 6 s after STOP or a command with an unknown direction.
+  While the motor reports a movement, the next reading is halfway when more
+  than 30 s are left, else 3 s after the expected end. A reading without answer
+  is tried again 2 s later, then the delay doubles up to 16 s, until 30 s after
+  the expected end. A motor that does not report its movement is read every
+  10 s until its position is stable. Then the position is read at each
+  `interval`. A movement started from another remote is only seen at the next
+  reading. `homeassistant.update_entity` reads it on demand.
 * Each reading wakes the motor up. Its effect on the battery of a solar shutter
   has not been measured: avoid short intervals.
+* On 19 December 2026, the two VELUX SSL shutters answered 64 to 79% of the
+  readings during a silent movement, from the first second. At normal speed,
+  they answered 18 to 45% of them, often only after 5 to 19 s. In both modes,
+  the answers gave the real position during the movement.
 * If a reading fails, the last position is kept and the attribute
   `position_stale` is `true`. `position_updated` gives the time of the last
   successful reading. The answer of the motor is not authenticated.
@@ -174,6 +183,26 @@ devices:
 
   On 19 December 2026, the two VELUX SSL shutters reported `full`, and the
   roof window gave no battery level. All three answers gave the last command.
+* `current_position` is always the last position read. During a movement,
+  four more attributes describe the estimated travel. The AirSend cover row of
+  the dashboard uses them to move its bar and icon smoothly until the next
+  reading.
+
+  | Attribute | Content |
+  | --- | --- |
+  | `travel_from` | Opening at `travel_start`, in percent |
+  | `travel_to` | Opening at the end of the movement, in percent |
+  | `travel_start` | Time of the command or of the last reading in motion |
+  | `travel_end` | Expected end of the movement |
+
+  The estimate starts with the command, at a default speed: 2.23%/s for a
+  shutter at normal speed and 1.02%/s in silent mode, 3.8%/s for a roof window,
+  1.74%/s in silent mode (assumed) and 2.05%/s towards ventilation. Two readings
+  of the same movement measure the real speed of the device. Half of each
+  measurement goes into a learned speed per device and mode, kept in
+  `.storage/airsend.speeds`. A movement started elsewhere uses the
+  `remaining_time` of the motor instead. At normal speed, this time was about
+  15 to 20% too short on the tested shutters.
 * `spurl` must contain the IPv4 address of the box (directly or with `rhost`),
   and Home Assistant must reach it on UDP port 33863 without address translation.
 * `invert` does not apply to the position reported by the motor.

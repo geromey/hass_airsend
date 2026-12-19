@@ -122,7 +122,7 @@ class RainCoordinator(DataUpdateCoordinator[bool | None]):
         rain = limit >= RAIN_LIMIT
         if rain and self.data is False:
             # The window closes by itself
-            async_dispatcher_send(self.hass, self._device.signal_moved)
+            async_dispatcher_send(self.hass, self._device.signal_moved, "rain")
         return rain
 
     def _unchanged(self) -> bool | None:
@@ -221,7 +221,7 @@ class Window(MotorOrders):
             result = await self._order(move.ventilate)
         if result is Result.REPLACED:
             return result
-        async_dispatcher_send(self._hass, self._device.signal_moved)
+        async_dispatcher_send(self._hass, self._device.signal_moved, "ventilation")
         if unsure and result is not Result.SENT:
             return await self._ventilated(result)
         return result

@@ -20,8 +20,8 @@ from . import DOMAIN
 from .coordinator import AirSendCoordinator
 from .device import CHANNEL_IO, TransferResult
 from .io2w import Io2wError
-from .position import PositionTracker, motor_attributes
-from .window import Result, refusal_code
+from .position import PositionTracker, motor_attributes, travel_attributes
+from .window import VENTILATION as VENTILATION_CLOSURE, Result, refusal_code
 
 _LOGGER = logging.getLogger(DOMAIN)
 
@@ -70,7 +70,9 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         self._tracker: PositionTracker | None = None
         if self._device.position_config is not None:
             try:
-                self._tracker = PositionTracker(hass, self._device, self._position_updated)
+                self._tracker = PositionTracker(
+                    hass, self._device, self._position_updated, window=bool(coordinator.window)
+                )
             except Io2wError as err:
                 _LOGGER.error("Position of '%s' not read: %s", self._device.name, err)
 
@@ -82,9 +84,15 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         self.async_write_ha_state()
 
     @callback
-    def _moved(self) -> None:
-        """Read the position: rain or another entity may have moved the cover."""
-        self._tracker.command_sent(None)
+    def _moved(self, reason: str | None = None) -> None:
+        """Read the position: rain or another entity may have moved the cover.
+
+        After the ventilation order, the window moves to a known opening.
+        """
+        if reason == "ventilation":
+            self._tracker.command_sent(None, 100 - VENTILATION_CLOSURE, "ventilation")
+        else:
+            self._tracker.command_sent(None)
         self.async_write_ha_state()
 
     @callback
@@ -120,6 +128,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 "position_stale": self._tracker.stale,
                 "position_updated": self._tracker.updated_at,
                 **motor_attributes(self._tracker.status),
+                **travel_attributes(self._tracker.travel),
             }
         return attrs or None
 
@@ -226,6 +235,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
                 )
             )
         if self._tracker:
+            await self._tracker.async_load()
             self._tracker.start(
                 last_state.attributes.get("current_position") if last_state else None
             )
@@ -249,10 +259,13 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         if self._tracker:
             self._tracker.refresh()
 
-    async def _send(self, note: dict, moving: str | None = None, order=None) -> bool:
+    async def _send(
+        self, note: dict, moving: str | None = None, order=None, target: int | None = None
+    ) -> bool:
         """Send a command and update availability accordingly.
 
         Only normal-speed commands and Stop can fall back to a one-way note.
+        ``target`` is the opening asked for, to show the movement.
         """
         motor = self.coordinator.orders
         silent = bool(motor and motor.silent)
@@ -261,7 +274,10 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             if result is Result.REPLACED:
                 return False
             if result in (Result.SENT, Result.REFUSED):
-                self._tracker.command_sent(moving if result is Result.SENT else None)
+                if result is Result.SENT:
+                    self._tracker.command_sent(moving, target, "silent" if silent else "normal")
+                else:
+                    self._tracker.command_sent(None)
                 self.async_write_ha_state()
                 if result is Result.REFUSED:
                     code = refusal_code(motor.refusal)
@@ -297,7 +313,10 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         sent = result in (TransferResult.SUCCESS, TransferResult.SENT)
         if self._tracker:
             # Even after an error, the command may have been sent
-            self._tracker.command_sent(moving if sent else None)
+            if sent:
+                self._tracker.command_sent(moving, target, "normal")
+            else:
+                self._tracker.command_sent(None)
             self.async_write_ha_state()
         return sent
 
@@ -312,7 +331,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
         return {"method": 1, "type": 0, "value": value}
 
     async def async_open_cover(self, **kwargs: Any) -> None:
-        if await self._send(self._up_note(), "opening", lambda w: w.async_move(100)):
+        if await self._send(self._up_note(), "opening", lambda w: w.async_move(100), 100):
             self._last_command = "open"
             self._closed = False
             if self._device.is_cover_with_position:
@@ -320,7 +339,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             self.async_write_ha_state()
 
     async def async_close_cover(self, **kwargs: Any) -> None:
-        if await self._send(self._down_note(), "closing", lambda w: w.async_move(0)):
+        if await self._send(self._down_note(), "closing", lambda w: w.async_move(0), 0):
             self._last_command = "close"
             self._closed = True
             if self._device.is_cover_with_position:
@@ -347,7 +366,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             moving = None
             if current is not None and current != position and not self._tracker.stale:
                 moving = "opening" if position > current else "closing"
-            await self._send(note, moving, lambda w: w.async_move(position))
+            await self._send(note, moving, lambda w: w.async_move(position), position)
             return
         if await self._send(note):
             self._attr_current_cover_position = position

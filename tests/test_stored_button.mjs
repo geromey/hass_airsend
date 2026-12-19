@@ -439,3 +439,50 @@ test("a non-AirSend shade shows a reported position and clears it when unavailab
     assert.deepEqual(blue.map(i => i.icon), suffix && value !== 40 ? [icon] : []);
   }
 });
+
+test("a tracked shutter shows its estimated travel in the row, then the measurement", () => {
+  const { cover, state, hass } = home("none");
+  const timers = [];
+  const now = Date.now();
+  const row = new (load("\nAirSendCoverRow", {
+    setInterval: (tick) => timers.push(tick) && timers.length, clearInterval: () => timers.splice(0),
+  }))();
+  row.setConfig({ entity: cover });
+  Object.assign(state.attributes, {
+    position_stale: true, travel_from: 0, travel_to: 100,
+    travel_start: new Date(now - 10000).toISOString(), travel_end: new Date(now + 30000).toISOString(),
+  });
+  state.state = "opening";
+  row.hass = hass;
+  const [entityRow, bar] = row.children;
+  // A quarter of the way: the bar starts there and slides to the target until the end.
+  assert.ok(Math.abs(parseFloat(bar.style.width) - 100) < 0.01);
+  assert.match(bar.style.transition, /^width (29|30)\.\d+s linear$/);
+  assert.equal(bar.style.display, "block");
+  assert.equal(entityRow.config.icon, "airsend:shutter-partial");
+  assert.equal(timers.length, 1);
+  // The same travel does not restart the animation.
+  row.hass = hass;
+  assert.equal(timers.length, 1);
+  // Reading at rest: no estimate any more.
+  for (const key of ["travel_from", "travel_to", "travel_start", "travel_end"]) delete state.attributes[key];
+  Object.assign(state, { state: "open" });
+  Object.assign(state.attributes, { current_position: 100, position_stale: false });
+  row.hass = hass;
+  assert.equal(bar.style.display, "none");
+  assert.equal(timers.length, 0);
+  assert.equal(entityRow.config.icon, undefined);
+});
+
+test("the estimate stays between the start and the target", () => {
+  const { estimate, travelOf, positionIcon } = load("\n({ estimate, travelOf, positionIcon })");
+  const travel = travelOf({ travel_from: 80, travel_to: 20, travel_start: "2026-12-19T11:00:00Z",
+    travel_end: "2026-12-19T11:00:30Z" });
+  const start = Date.parse("2026-12-19T11:00:00Z");
+  assert.equal(estimate(travel, start - 5000), 80);
+  assert.equal(estimate(travel, start + 15000), 50);
+  assert.equal(estimate(travel, start + 60000), 20);
+  assert.equal(travelOf({ travel_from: 0, travel_to: 100 }), undefined);
+  assert.deepEqual([100, 50, 7, 0].map((o) => positionIcon("window", o)),
+    ["airsend:window-open", "airsend:window-partial", "airsend:window-ventilation", "airsend:window-closed"]);
+});

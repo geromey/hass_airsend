@@ -58,7 +58,7 @@ def test_status_data_hides_the_last_controller() -> None:
     other = data[:8] + b"\x05\x06\x07" + data[11:]
     assert io2w.status_data(frame(4, other)) == "05 60 c8 00 c7 55 00 00 other 01 00 00"
     assert io2w.status_data(frame(4, data[:10])) == "05 60 c8 00 c7 55 00 00 ?? ??"
-    assert io2w.status_data(status(0x3100)) == "00 00 31 00 31 00 00 00"
+    assert io2w.status_data(status(0x3100)) == "05 00 31 00 31 00 00 00"
 
 
 def test_status_fields() -> None:
