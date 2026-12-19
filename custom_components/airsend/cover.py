@@ -126,6 +126,7 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             attrs = {
                 **attrs,
                 "position_stale": self._tracker.stale,
+                "position_estimated": self._tracker.estimated,
                 "position_updated": self._tracker.updated_at,
                 **motor_attributes(self._tracker.status),
                 **travel_attributes(self._tracker.travel),

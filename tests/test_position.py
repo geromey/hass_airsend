@@ -154,28 +154,34 @@ async def test_slider_does_not_invent_a_position(hass, addon, motor, clock) -> N
     assert hass.states.get(ENTITY).attributes["current_position"] == 40
 
 
-async def test_slider_keeps_the_last_reading_on_failure(
-    hass, addon, motor, clock, monkeypatch
+async def test_slider_keeps_the_estimate_on_failure(
+    hass, addon, motor, frozen, monkeypatch
 ) -> None:
     motor.results = [(0, 0)] + [io2w.NoAnswer("no answer")] * 3
     await _setup(hass)
-    await clock(11)
+    await frozen(11)
     await _set_position(hass, 62)
-    await clock(5)
+    await frozen(5)
     # A moving shutter misses requests: the estimate goes on, the reading is stale.
     state = hass.states.get(ENTITY)
     assert state.state == "closing"
-    assert state.attributes["current_position"] == 100
+    first = state.attributes["current_position"]
+    assert 62 < first < 100
+    assert state.attributes["position_estimated"] is True
     assert state.attributes["position_stale"] is True
     assert (state.attributes["travel_from"], state.attributes["travel_to"]) == (100, 62)
-    # Long after the expected end, the last reading stays without an estimate.
+    # Long after the expected end: no more estimate, the last one stays, marked as such.
     monkeypatch.setattr(position, "TRAVEL_MARGIN", -3600)
-    await clock(3)
+    await frozen(3)
     state = hass.states.get(ENTITY)
     assert state.state == "open"
-    assert state.attributes["current_position"] == 100
+    estimate = state.attributes["current_position"]
+    assert 62 <= estimate < first
     assert state.attributes["position_stale"] is True
+    assert state.attributes["position_estimated"] is True
     assert "travel_to" not in state.attributes
+    await frozen(10)
+    assert hass.states.get(ENTITY).attributes["current_position"] == estimate
 
 
 async def test_legacy_position_cover_still_inverts_the_level(hass, addon) -> None:
@@ -329,10 +335,14 @@ async def test_slow_shutter_repeats_old_position_until_arrival(hass, addon, moto
     await _call(hass, "open_cover")
     for _ in range(8):
         await clock(11)
-        assert hass.states.get(ENTITY).attributes["current_position"] == 0
+        # The repeated starting position does not stop the estimate.
+        attributes = hass.states.get(ENTITY).attributes
+        assert attributes["current_position"] > 0
+        assert attributes["position_estimated"] is True
         assert hass.states.get(ENTITY).state == "opening"
     await clock(11)
-    assert hass.states.get(ENTITY).attributes["current_position"] == 100
+    attributes = hass.states.get(ENTITY).attributes
+    assert (attributes["current_position"], attributes["position_estimated"]) == (100, False)
     assert hass.states.get(ENTITY).state == "open"
 
 
@@ -434,3 +444,30 @@ async def test_readings_without_answer_are_spaced_while_moving(hass, addon, moto
     # Readings at 4 s, then 2, 4, 8 and 16 s after each reading without answer.
     times = [reads.index(count) + 1 for count in range(2, 8)]
     assert times == [4, 6, 10, 18, 34, 34 + 16]
+
+
+async def test_position_is_estimated_every_second_until_a_reading(
+    hass, addon, motor, frozen
+) -> None:
+    motor.results = [(100.0, 100.0, False), (70.0, 0.0, True)]
+    await _setup(hass)
+    await frozen(11)
+    await _call(hass, "open_cover")
+    speed = position.DEFAULT_SPEEDS["shutter"]["normal"]
+    positions = []
+    for _ in range(3):
+        await frozen(1)
+        state = hass.states.get(ENTITY)
+        assert state.attributes["position_estimated"] is True
+        positions.append(state.attributes["current_position"])
+    # About the default speed each second.
+    steps = [b - a for a, b in zip([0] + positions, positions)]
+    assert all(round(speed) - 1 <= step <= round(speed) + 1 for step in steps), positions
+    # The reading at 4 s corrects the estimate, which goes on from there.
+    await frozen(1)
+    state = hass.states.get(ENTITY)
+    assert (state.attributes["current_position"], state.attributes["position_estimated"]) == (30, False)
+    await frozen(1)
+    state = hass.states.get(ENTITY)
+    assert state.attributes["position_estimated"] is True
+    assert 30 < state.attributes["current_position"] <= 30 + round(speed) + 1

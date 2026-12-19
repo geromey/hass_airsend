@@ -1,8 +1,8 @@
 """Keep track of the real position of a two-way io-homecontrol cover.
 
 During a movement, a travel estimated from its start, its target and a speed
-lets the dashboard show the cover moving between two readings. Each reading
-corrects it. The estimate never replaces the position read on the motor.
+gives the position every second between two readings, marked as estimated.
+Each reading corrects it.
 """
 import logging
 from dataclasses import dataclass
@@ -62,6 +62,9 @@ LEARNING_RATE = 0.5
 LEARN_SECONDS = 3
 LEARN_PERCENT = 1.5
 MIN_SPEED, MAX_SPEED = 0.2, 10.0
+
+# Seconds between two estimated positions during a movement.
+ESTIMATE_INTERVAL = 1
 
 SPEED_STORE = f"{DOMAIN}.speeds"
 SAVE_DELAY = 10
@@ -152,6 +155,7 @@ class PositionTracker:
         self._box = self._link.box
         self._updated = updated
         self._cancel_timer: CALLBACK_TYPE | None = None
+        self._cancel_estimate: CALLBACK_TYPE | None = None
         self._task = None
         self._reading = False
         self._settle = 0
@@ -159,14 +163,51 @@ class PositionTracker:
         self._missed = 0
         # Last reading in motion: time, opening and target, to learn the speed
         self._last: tuple[datetime, float, float] | None = None
-        # Opening percentage, like everywhere in Home Assistant
+        # Opening percentage, like everywhere in Home Assistant: the last
+        # reading, or an estimate during a movement.
         self.position: int | None = None
+        self._measured: int | None = None
+        self.estimated = False
         self.updated_at: datetime | None = None
         self.stale = True
         self.moving: str | None = None
-        self.travel: Travel | None = None
+        self._travel: Travel | None = None
         # Last answer of the motor, with its battery and last command
         self.status: io2w.Position | None = None
+
+    @property
+    def travel(self) -> Travel | None:
+        return self._travel
+
+    @travel.setter
+    def travel(self, travel: Travel | None) -> None:
+        """Estimate the position every second during the travel."""
+        self._travel = travel
+        if self._cancel_estimate is not None:
+            self._cancel_estimate()
+            self._cancel_estimate = None
+        if travel is not None:
+            self._cancel_estimate = async_call_later(
+                self._hass, ESTIMATE_INTERVAL, self._estimate
+            )
+
+    @callback
+    def _estimate(self, now: datetime) -> None:
+        self._cancel_estimate = None
+        travel = self._travel
+        if travel is None:
+            return
+        seconds = travel.seconds
+        share = min(1.0, (now - travel.start).total_seconds() / seconds) if seconds > 0 else 1.0
+        position = round(travel.origin + (travel.target - travel.origin) * max(0.0, share))
+        if share < 1:
+            self._cancel_estimate = async_call_later(
+                self._hass, ESTIMATE_INTERVAL, self._estimate
+            )
+        if position != self.position:
+            self.position = position
+            self.estimated = True
+            self._updated()
 
     async def async_load(self) -> None:
         """Load the learned speeds."""
@@ -175,12 +216,13 @@ class PositionTracker:
     @callback
     def start(self, position: int | None) -> None:
         """Start from the position known before the restart."""
-        self.position = position
+        self.position = self._measured = position
         self._schedule(START_DELAY)
 
     async def stop(self) -> None:
         """Cancel the next reading and wait for the running one."""
         self._unschedule()
+        self.travel = None
         if self._task is not None:
             self._task.cancel()
 
@@ -196,8 +238,8 @@ class PositionTracker:
         """Expect another position. The command itself proves nothing.
 
         ``target`` is the opening asked for, and ``mode`` the speed of the
-        movement: normal, silent or ventilation. With both, the dashboard shows
-        an estimated movement until the next readings.
+        movement: normal, silent or ventilation. With both, the position is
+        estimated every second until the next readings.
         """
         self.stale = True
         self._settle = SETTLE_READS
@@ -290,22 +332,35 @@ class PositionTracker:
         self._missed = 0
         now = dt_util.utcnow()
         opening = 100 - status.closed
-        previous, self.position = self.position, round(opening)
+        previous, self._measured = self._measured, round(opening)
         self.status = status
         self.updated_at = now
         self.stale = False
         if status.moving is not None:
+            self._set_measured()
             return self._follow(status, opening, now)
         reached = status.target is not None and abs(status.target - status.closed) < 1
         # A solar shutter can keep reporting the starting position throughout
         # a slow move, while already reporting a different target.
-        if self._settle and not reached and (status.target is not None or previous != self.position):
+        if self._settle and not reached and (status.target is not None or previous != self._measured):
             self._settle -= 1
+            travel = self.travel
+            if travel is None or previous != self._measured:
+                self._set_measured()
+                if travel is not None:
+                    # The estimate goes on from this reading.
+                    self.travel = Travel(now, opening, travel.target, travel.speed, travel.mode)
+            # Else the estimate goes on: the same reading may be the old position.
             return SETTLE_DELAY
+        self._set_measured()
         self._settle = 0
         self.moving = None
         self.travel = None
         return self._interval
+
+    def _set_measured(self) -> None:
+        self.position = self._measured
+        self.estimated = False
 
     def _follow(self, status: io2w.Position, opening: float, now: datetime) -> float:
         """Follow a motor that reports whether it moves."""

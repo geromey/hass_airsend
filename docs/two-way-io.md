@@ -183,10 +183,14 @@ devices:
 
   On 19 December 2026, the two VELUX SSL shutters reported `full`, and the
   roof window gave no battery level. All three answers gave the last command.
-* `current_position` is always the last position read. During a movement,
-  four more attributes describe the estimated travel. The AirSend cover row of
-  the dashboard uses them to move its bar and icon smoothly until the next
-  reading.
+* During a movement, `current_position` is estimated every second between two
+  readings, and `position_estimated` is `true`. Each reading replaces the
+  estimate. A reading that repeats the starting position of a motor that does
+  not report its movement leaves the estimate going. If the readings fail, the
+  last estimate stays, with `position_stale` and `position_estimated` at
+  `true`, until the next successful reading. The details of the cover and the
+  dashboard follow the estimate, and the AirSend cover row shows its icon.
+  Four more attributes describe the estimated travel.
 
   | Attribute | Content |
   | --- | --- |
