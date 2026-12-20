@@ -3,13 +3,13 @@
   "name": "AirSend",
   "after_dependencies": ["frontend", "hassio"],
   "categories": ["hubs_protocols.wireless_protocols", "blinds_curtains"],
-  "codeowners": ["@devmel"],
+  "codeowners": ["@geromey"],
   "config_flow": true,
   "dependencies": ["http"],
-  "documentation": "https://github.com/devmel/hass_airsend",
+  "documentation": "https://github.com/geromey/hass_airsend",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/devmel/hass_airsend/issues",
+  "issue_tracker": "https://github.com/geromey/hass_airsend/issues",
   "loggers": ["airsend"],
   "requirements": [],
-  "version": "4.1.1+position.26"
+  "version": "4.1.1+position.27"
 }

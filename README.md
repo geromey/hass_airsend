@@ -115,16 +115,31 @@ devices:
 
 ### This fork
 
-The HACS links below install the **official** integration, without the features of
-this fork.
+This fork and the official integration share the `airsend` folder and domain:
+only one of them can be installed. The HACS links further down install the
+**official** integration, without the features of this fork. Report problems
+with this fork in [its issue tracker](https://github.com/geromey/hass_airsend/issues),
+not to DevMel.
+
+**With HACS**
+
+1. If the official integration was installed with HACS, remove it in HACS
+   first. Do not delete the AirSend integration in **Settings → Integrations**.
+2. In HACS, open the three-dot menu → **Custom repositories**.
+3. Add `https://github.com/geromey/hass_airsend` with the **Integration** type.
+4. Search for **AirSend** in HACS, check that it comes from `geromey/hass_airsend`,
+   and click **Download**.
+5. **Restart** Home Assistant.
+6. Go to **Settings → Integrations → Add integration** and search for `AirSend`,
+   unless it is already there. Entities created by version 4 of the official
+   integration keep their identifiers.
+
+**Manually**
 
 1. Copy `custom_components/airsend` from this repository to
    `/config/custom_components/airsend`, in place of the official version if it is
    installed. Keep a copy of the former folder to go back.
-2. **Restart** Home Assistant.
-3. Go to **Settings → Integrations → Add integration** and search for `AirSend`,
-   unless it is already there. Entities created by version 4 of the official
-   integration keep their identifiers.
+2. Follow steps 5 and 6 above.
 
 ### Official integration: manual installation (until the repository is available in HACS)
 
@@ -229,4 +244,4 @@ If you `DO NOT` provide ?gw=0&rhost=... then you may face unexpected `HTTP/500` 
 
 ## Preview
 
-![Screenshot](https://raw.githubusercontent.com/devmel/hass_airsend/master/img/screenshot.png)
+![Screenshot](https://raw.githubusercontent.com/geromey/hass_airsend/HEAD/img/screenshot.png)
