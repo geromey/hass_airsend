@@ -66,13 +66,12 @@ this one does beyond the official version:
 
 | Component | Version |
 | --- | --- |
-| Home Assistant | 2026.12.2 in daily use. The test suite also passes on 2026.10.4 |
+| Home Assistant | Marketplace installation verified on 2026.12.3. Tests passed on 2026.12.2 and 2026.10.4 |
 | Python | 3.14 |
 | AirSend addon | 1.3, with AirSendWebService 0.2 for ARM64 |
 | Box | AirSend Duo |
 
-Older versions of Home Assistant have not been tested, and HACS refuses to install
-this fork on them.
+The minimum Home Assistant version in [`hacs.json`](hacs.json) is **2026.10.4**.
 
 ### Versions of this fork
 
@@ -157,47 +156,68 @@ stores what it needs. Only a motor paired with another tool is declared with the
 This fork and the official integration use the same `airsend` folder and domain.
 **Only one can be installed at a time.** Back up Home Assistant before switching.
 
-### Install with HACS
+If this is your first AirSend installation, [start with the addon and device export](#requirements).
 
-1. If you installed the official integration through HACS, remove it **in HACS only**.
-   Keep the AirSend addon and the AirSend entry in **Settings → Devices & services**.
-2. Open the fork in [HACS](https://www.hacs.xyz/) with this button.
+**Switching from another AirSend installation?** Keep the addon running and keep
+the AirSend entry in **Settings → Devices & services**. Uninstall the old package
+in the store that manages it. For a manual installation, move the old
+`/config/custom_components/airsend` folder outside `custom_components` before
+installing the fork. Keep `airsend.yaml`, `secrets.yaml` and all `.storage/airsend.*`
+files. They include the two-way keys. Protect your backups.
 
-   [![Open geromey/hass_airsend in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=geromey&repository=hass_airsend&category=integration)
+### Home Assistant 2026.11 and later
 
-   To add it manually, open **HACS → ⋮ → Custom repositories**. Add
-   `https://github.com/geromey/hass_airsend` as an **Integration**.
-3. Check that the repository is **`geromey/hass_airsend`** and click **Download**.
+Home Assistant includes the [Marketplace](https://www.home-assistant.io/integrations/marketplace/).
+You no longer need to install HACS separately.
+
+1. Sign in to Home Assistant as an administrator and open the fork with this button.
+
+   [![Open geromey/hass_airsend in the Home Assistant Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=geromey&repository=hass_airsend&category=integration)
+
+   You can also go to **Settings → Marketplace → Add from link** and enter
+   `https://github.com/geromey/hass_airsend`.
+2. Connect your GitHub account if prompted. Confirm **Add** for
+   **`geromey/hass_airsend`**. If asked for the type, choose **Integration**.
+3. Select **Install** and confirm. The Marketplace may show a short commit ID
+   as the version.
+4. **Restart Home Assistant** and [check the configuration](#configuration).
+
+### Home Assistant 2026.10.4 through 2026.10.x
+
+1. In [HACS](https://www.hacs.xyz/), open **⋮ → Custom repositories**.
+2. Add `https://github.com/geromey/hass_airsend` as an **Integration**.
+3. Find **AirSend**, check that the repository is **`geromey/hass_airsend`**
+   and select **Download**.
 4. **Restart Home Assistant** and [check the configuration](#configuration).
 
 ### Install manually
 
-1. Keep a copy of the previous `airsend` folder if you have one.
-2. Copy `custom_components/airsend` from this repository to
-   `/config/custom_components/airsend`, replacing the previous folder.
-3. **Restart Home Assistant** and [check the configuration](#configuration).
+1. Copy `custom_components/airsend` from this repository to
+   `/config/custom_components/airsend`.
+2. **Restart Home Assistant** and [check the configuration](#configuration).
 
 ### Going back to the official integration
 
-1. Remove this fork: in HACS, or by deleting `/config/custom_components/airsend`.
-   Do not delete the AirSend integration in **Settings → Integrations**.
+1. Uninstall the fork in the Marketplace or HACS. For a manual installation,
+   move `/config/custom_components/airsend` outside `custom_components`.
+   Keep the AirSend entry in **Settings → Devices & services**.
 2. Install the [official integration](https://github.com/devmel/hass_airsend)
    from `devmel/hass_airsend` and **restart Home Assistant**. The entities shared
    with the official version keep their identifiers.
 3. The entities that only this fork creates, such as **Favorite**, **Rain**,
    **Ventilation** or **Silence**, become unavailable. Delete them in their settings.
 4. Replace the `custom:airsend-cover-row` rows in your dashboards, if you added any.
-5. The files `.storage/airsend.two_way`, `.storage/airsend.shutter_keys` and
-   `.storage/airsend.motors` stay, with the secret keys. The official version does
-   not use them. Delete them after the restart to remove the keys. Backups made
-   before still contain them.
-6. A paired motor keeps the controller of this fork. Only a reset of the motor,
-   described by its manufacturer, removes it.
+5. Keep the `.storage/airsend.*` files if you might return to this fork.
+   The official integration ignores the two-way keys. Uninstalling the fork
+   leaves the controller registered on the motor. Deleting the keys can
+   require pairing again. Existing backups still contain the keys.
 
 ## Configuration
 
-**Upgrading from DevMel 4.x** — Open **Settings → Devices & services → AirSend**
-and check your devices. The existing entities keep their identifiers.
+**Switching from DevMel 4.x or reinstalling this fork** — Open **Settings → Devices & services → AirSend**
+and check that your devices and entity IDs are still there. For previously
+paired covers, check that the position updates and `position_stale` is `false`.
+If the position is up to date, do not pair the cover again.
 
 **First installation** — Open **Settings → Devices & services → Add integration**
 and search for **AirSend**. Confirm the detected addon URL to import the devices
