@@ -28,9 +28,7 @@ as a controller. AirSend must already control the cover in one-way mode.
 Read the [pairing risks](docs/two-way-io.md#what-it-does-to-your-devices) first.
 
 **Tested on two VELUX solar shutters and one VELUX roof window. No Somfy-branded
-motor has been tested.** The window was paired with a separate tool. The current
-assistant still needs testing on a roof window. Slow speed was measured on one
-shutter. Its effect on roof windows is unknown.
+motor has been tested yet.**
 
 ## Profalux favorite position
 
