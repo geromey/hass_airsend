@@ -10,6 +10,8 @@ for Profalux**.
 
 [Install this fork](#installation) · [First-time setup](#requirements) · [Return to the official integration](#going-back-to-the-official-integration)
 
+![Home Assistant controls for five Profalux shutters, two VELUX shutters and two VELUX roof windows with rain sensors](img/screenshot.png)
+
 ## Somfy IO 2W (io-homecontrol) and VELUX
 
 The official integration sends one-way commands and assumes the position.
@@ -27,7 +29,7 @@ The [pairing assistant](docs/two-way-io.md#pairing-assistant) adds Home Assistan
 as a controller. AirSend must already control the cover in one-way mode.
 Read the [pairing risks](docs/two-way-io.md#what-it-does-to-your-devices) first.
 
-**Tested on two VELUX solar shutters and one VELUX roof window. No Somfy-branded
+**Tested on two VELUX solar shutters and two VELUX roof windows. No Somfy-branded
 motor has been tested yet.**
 
 ## Profalux favorite position
@@ -339,7 +341,3 @@ the official integration.
 
 AirSend, Somfy, VELUX and Profalux are trademarks of their owners. This fork is not
 affiliated with them.
-
-## Preview
-
-![Screenshot](https://raw.githubusercontent.com/geromey/hass_airsend/HEAD/img/screenshot.png)
