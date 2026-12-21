@@ -88,7 +88,7 @@ for (const [key, name, icon, label, presets] of CASES) {
     row.hass = hass;
     const buttons = row.children[0].children[0].children;
     assert.deepEqual(buttons.map((b) => b.children[0].icon), presets ?
-      ["airsend:shutter-partial", "airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"] :
+      ["airsend:shutter-50", "airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"] :
       ["airsend:window-ventilation", "airsend:window-open", "mdi:stop", "airsend:window-closed"]);
     assert.equal(buttons[0].title, name);
     assert.equal(buttons[0].style.marginInlineEnd, "8px");
@@ -105,7 +105,7 @@ for (const [key, name, icon, label, presets] of CASES) {
     draw();
     draw();
     const [content] = stored().children;
-    assert.equal(content.children[0].icon, presets ? "airsend:shutter-partial" : "airsend:window-ventilation");
+    assert.equal(content.children[0].icon, presets ? "airsend:shutter-50" : "airsend:window-ventilation");
     assert.equal(content.children[1].textContent, label);
     // The three-position slider is only for covers without a real position.
     assert.equal(new Set(sliders).size, presets);
@@ -154,7 +154,7 @@ test("a window has its positions in order, then stop", () => {
   assert.deepEqual(selectors.map(order), [1, 2, 3, 4, 5]);
   const icons = selectors.map((selector) =>
     root.querySelectorAll(`[${selector}] ha-icon`).map((icon) => icon.icon));
-  assert.deepEqual(icons, [["airsend:window-open"], ["airsend:window-partial"],
+  assert.deepEqual(icons, [["airsend:window-open"], ["airsend:window-50"],
     ["airsend:window-ventilation"], ["airsend:window-closed"], []]);
   assert.equal(added(root).length, 4);  // Style, half and two icons, only once
   assert.equal(root.querySelector("[data-airsend-half]").dataset.airsendHalf, cover);
@@ -201,9 +201,9 @@ test("the icons are given to Home Assistant", async () => {
   });
   const { getIcon, getIconList } = window.customIcons.airsend;
   const names = (await getIconList()).map((icon) => icon.name);
-  assert.equal(names.length, 26);
+  assert.equal(names.length, 24);
   const paths = await Promise.all(names.map(async (name) => (await getIcon(name)).path));
-  assert.equal(new Set(paths).size, 26);
+  assert.equal(new Set(paths).size, 24);
   for (const path of paths) assert.match(path, /^M[-\d .A-Za-z]+Z$/);
 });
 
@@ -219,7 +219,7 @@ test("tracked shutter uses shutter icons and percentage commands, even while mov
   draw();
   const selectors = ['data-action="open"', "data-airsend-half", "data-airsend-gap", 'data-action="close"'];
   assert.deepEqual(selectors.flatMap((s) => root.querySelectorAll(`[${s}] ha-icon`).map((i) => i.icon)),
-    ["airsend:shutter-open", "airsend:shutter-partial", "airsend:shutter-ventilation", "airsend:shutter-closed"]);
+    ["airsend:shutter-open", "airsend:shutter-50", "airsend:shutter-ventilation", "airsend:shutter-closed"]);
   const gap = root.querySelector("[data-airsend-gap]");
   press(root.querySelector("[data-airsend-half]"));
   press(gap);
@@ -288,7 +288,7 @@ for (const kind of ["shutter", "window"]) {
     const { state, hass, calls } = home(kind === "window" ? "ventilation" : "none");
     state.attributes.position_stale = false;
     const { root, draw } = dialog(hass, state);
-    for (const [position, icon] of [[100, "open"], [50, "partial"], [7, "ventilation"],
+    for (const [position, icon] of [[100, "open"], [50, "50"], [7, "ventilation"],
       [0, "closed"], [1], [6], [8], [49], [51], [99], [null], [undefined]]) {
       state.state = position === 0 ? "closed" : "open";
       state.attributes.current_position = position;
@@ -312,8 +312,8 @@ for (const kind of ["shutter", "window"]) {
 test("Profalux uses shutter icons and highlights only the last known preset", () => {
   const { state, hass, calls, button } = home("intermediate_position");
   const { root, draw } = dialog(hass, state);
-  for (const [command, icon] of [["open", "open"], ["favorite", "partial"], ["stop"],
-    ["close", "closed"], [undefined], ["favorite", "partial"]]) {
+  for (const [command, icon] of [["open", "open"], ["favorite", "50"], ["stop"],
+    ["close", "closed"], [undefined], ["favorite", "50"]]) {
     state.state = command === "close" ? "closed" : "open";
     state.attributes.last_command = command;
     draw();
@@ -340,7 +340,7 @@ test("an explicit button uses Profalux icons only when identified as an AirSend 
   assert.deepEqual(icons(), ["mdi:star", "mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]);
   hass.entities[button] = entry;
   row.hass = hass;
-  assert.deepEqual(icons(), ["airsend:shutter-partial", "airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"]);
+  assert.deepEqual(icons(), ["airsend:shutter-50", "airsend:shutter-open", "mdi:stop", "airsend:shutter-closed"]);
   entry.platform = "other";
   row.hass = hass;
   assert.deepEqual(icons(), ["mdi:star", "mdi:arrow-up", "mdi:stop", "mdi:arrow-down"]);
@@ -363,7 +363,7 @@ for (const key of ["intermediate_position", "ventilation", "none"]) {
     const shape = key === "ventilation" ? "window" : "shutter";
     for (const [command, value, suffix] of [
       ["open", 100, "open"], ["close", 0, "closed"], ["stop", 35, null],
-      ["favorite", 50, profalux ? "partial" : null],
+      ["favorite", 50, profalux ? "50" : null],
       [undefined, 7, key === "ventilation" ? "ventilation" : null],
     ]) {
       state.state = value === 0 ? "closed" : "open";
@@ -427,8 +427,8 @@ test("a non-AirSend shade shows a reported position and clears it when unavailab
   const row = new (load("\nAirSendCoverRow"))();
   row.setConfig({ entity: cover });
   for (const [status, value, suffix] of [
-    ["closed", 0, "closed"], ["open", 40, "partial"], ["open", 100, "open"],
-    ["unavailable", 100, null],
+    ["closed", 0, "closed"], ["open", 5, "ventilation"], ["open", 38, "40"],
+    ["open", 100, "open"], ["unavailable", 100, null],
   ]) {
     state.state = status;
     state.attributes.current_position = value;
@@ -436,7 +436,7 @@ test("a non-AirSend shade shows a reported position and clears it when unavailab
     const icon = suffix ? "airsend:shutter-" + suffix : undefined;
     assert.equal(row.children[0].config.icon, icon);
     const blue = row.querySelectorAll("ha-icon").filter(i => i.style.color);
-    assert.deepEqual(blue.map(i => i.icon), suffix && value !== 40 ? [icon] : []);
+    assert.deepEqual(blue.map(i => i.icon), [0, 100].includes(value) && suffix ? [icon] : []);
   }
 });
 

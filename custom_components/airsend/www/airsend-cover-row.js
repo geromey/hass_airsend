@@ -13,24 +13,20 @@
 const ICONS = {
   "shutter-open":
     "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z",
-  "shutter-partial":
-    "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6Z",
   "shutter-ventilation":
     "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6Z",
   "shutter-closed":
     "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6ZM6 19h12v1H6Z",
   "window-open":
     "M10 3H23L14 10H1ZM9.63 5L5.77 8h8.6L18.23 5ZM7.28 10H9.48L6 19H14.6L21 3H23L16 21H3Z",
-  "window-partial":
-    "M10 3H23L14 14H1ZM10.56 5L4.84 12h8.6L19.16 5ZM5.72 14H7.92L6 19H14.6L21 3H23L16 21H3Z",
   "window-ventilation":
     "M10 3H23L15 17H2ZM11.06 5L5.34 15h8.6L19.66 5ZM4.56 17H6.76L6 19H14.6L21 3H23L16 21H3ZM1 3C3 1 4 5 7 2V4C4 7 3 3 1 5ZM1 7C3 5 4 9 6 6V8C4 11 3 7 1 9Z",
   "window-closed":
     "M10 3H23L16 21H3ZM11.4 5L6 19H14.6L20 5ZM13 8h2l-3 4h-2ZM16 9h2l-5 6h-2Z",
 };
 
-// Opening levels from 10 to 90 %, shown while a cover read in two-way moves.
-// 0 and 100 % are the closed and open icons.
+// Opening levels from 10 to 90 %. With closed, ventilation and open, they make
+// the only series of icons, used for every opening.
 const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const num = (value) => String(Math.round(value * 100) / 100);
 
@@ -65,6 +61,15 @@ function windowLevel(level) {
 for (const level of LEVELS) {
   ICONS[`shutter-${level}`] = shutterLevel(level);
   ICONS[`window-${level}`] = windowLevel(level);
+}
+
+// Icon state of an opening, as chosen by the integration (cover.py): closed,
+// ventilation up to 7 % at rest, the nearest level from 10 to 90 %, or open.
+function levelIcon(position, moving = false) {
+  if (position === 0) return "closed";
+  if (position === 100) return "open";
+  if (!moving && position <= 7) return "ventilation";
+  return String(Math.min(90, Math.max(10, Math.round(position / 10) * 10)));
 }
 
 window.customIcons = window.customIcons || {};
@@ -126,7 +131,7 @@ class AirSendCoverRow extends HTMLElement {
     const open = shape ? `airsend:${shape}-open` : "mdi:arrow-up";
     const close = shape ? `airsend:${shape}-closed` : "mdi:arrow-down";
     const preset = kind === "profalux" ? "favorite" : kind === "window" ? "ventilation" : null;
-    const icon = preset === "favorite" ? "airsend:shutter-partial" :
+    const icon = preset === "favorite" ? "airsend:shutter-50" :
       preset === "ventilation" ? "airsend:window-ventilation" : storedIcon(this._hass, intermediate);
     this._buttons = [
       [null, "Intermediate position", icon, "button", "press", intermediate, preset],
@@ -179,8 +184,7 @@ class AirSendCoverRow extends HTMLElement {
       Number.isFinite(attrs.current_position);
     if (!this._config.icon && measured) {
       const position = attrs.current_position;
-      const suffix = position === 0 ? "closed" : position === 100 ? "open" : "partial";
-      const icon = `airsend:shutter-${suffix}`;
+      const icon = `airsend:shutter-${levelIcon(position)}`;
       if (this._row.config.icon !== icon) this._row.config = { ...this._config, icon };
     } else if (this._row.config !== this._config) {
       this._row.config = this._config;
@@ -351,7 +355,7 @@ function updatePositionButtons(dialog, bar, cover, kind) {
 
   let half = root.querySelector("[data-airsend-half]");
   if (!half) {
-    half = positionButton("partial", 50);
+    half = positionButton("50", 50);
     half.dataset.airsendHalf = cover;
     root.append(half);
     if (kind === "shutter") {
@@ -416,7 +420,7 @@ function updateIntermediate(dialog) {
   if (!button || button.dataset.airsendIntermediate !== target) {
     button?.remove();
     button = key === PRESET_KEY ?
-      controlButton("airsend:shutter-partial", STORED[key]) :
+      controlButton("airsend:shutter-50", STORED[key]) :
       controlButton("airsend:window-ventilation", hass.entities[target].name || STORED[key]);
     button.dataset.airsendIntermediate = target;
     button.addEventListener("click", (event) => {

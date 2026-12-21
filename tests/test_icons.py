@@ -40,7 +40,7 @@ def test_every_icon_is_in_the_script() -> None:
     names = re.findall(r'^  "((?:shutter|window)-\w+)":', dashboard.ROW_FILE.read_text(), re.M)
     assert names == [
         f"{kind}-{state}" for kind in ("shutter", "window")
-        for state in ("open", "partial", "ventilation", "closed")
+        for state in ("open", "ventilation", "closed")
     ]
 
 
@@ -74,14 +74,14 @@ async def test_moving_cover_shows_its_level(hass, addon, start, service, icon) -
 async def test_profalux_follows_the_last_command(hass, addon) -> None:
     await _setup(hass, PROFALUX)
     assert _icon(hass) is None  # nothing is known yet
-    for service, state in (("open_cover", "open"), ("stop_cover", "partial"),
+    for service, state in (("open_cover", "open"), ("stop_cover", "50"),
                            ("close_cover", "closed")):
         await _call(hass, service)
         assert _icon(hass) == f"airsend:shutter-{state}"
     await hass.services.async_call(
         "button", "press", {"entity_id": "button.bedroom_intermediate_position"}, blocking=True
     )
-    assert _icon(hass) == "airsend:shutter-partial"
+    assert _icon(hass) == "airsend:shutter-50"
 
 
 async def test_one_way_window(hass, addon) -> None:
@@ -114,7 +114,7 @@ async def test_unknown_device_class(hass, addon, caplog) -> None:
 async def test_aok_remembers_commands_without_a_position(hass, addon, invert) -> None:
     await _setup(hass, AOK, invert=invert)
     assert _icon(hass) is None
-    for command, icon in (("open", "open"), ("close", "closed"), ("stop", "partial")):
+    for command, icon in (("open", "open"), ("close", "closed"), ("stop", "50")):
         await _call(hass, f"{command}_cover")
         state = hass.states.get(ENTITY)
         assert state.attributes["last_command"] == command
@@ -127,8 +127,8 @@ async def test_aok_remembers_commands_without_a_position(hass, addon, invert) ->
 async def test_aok_restores_stop_and_ignores_failed_commands(hass, addon) -> None:
     mock_restore_cache(hass, [State(ENTITY, "open", {"last_command": "stop"})])
     await _setup(hass, AOK)
-    assert _icon(hass) == "airsend:shutter-partial"
+    assert _icon(hass) == "airsend:shutter-50"
     with patch.object(Device, "async_transfer", return_value=TransferResult.SERVER_ERROR):
         await _call(hass, "close_cover")
     assert hass.states.get(ENTITY).attributes["last_command"] == "stop"
-    assert _icon(hass) == "airsend:shutter-partial"
+    assert _icon(hass) == "airsend:shutter-50"

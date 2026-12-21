@@ -31,6 +31,13 @@ CHANNEL_AOK = 880
 VENTILATION = 7
 
 
+def _level(position: int) -> str:
+    """Return the icon state of an opening: closed, 10 to 90, or open."""
+    if position in (0, 100):
+        return "closed" if position == 0 else "open"
+    return str(min(90, max(10, int(position / 10 + 0.5) * 10)))
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -163,9 +170,11 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
     def icon(self) -> str | None:
         """Return an icon of the dashboard script, or None for the usual one.
 
-        A cover read in two-way shows its opening level, every 10 %, even
-        while it moves. Arrows remain on the others while they move. Other
-        kinds of covers keep their icon.
+        Every icon belongs to one series: closed, ventilation, opening levels
+        from 10 to 90 %, and open. A cover read in two-way shows its opening
+        level, every 10 %, even while it moves. Without a position, the
+        favorite position and a stop show the 50 % level. Arrows remain on
+        the others while they move. Other kinds of covers keep their icon.
         """
         if self.entity_id is None:  # Read by Home Assistant before the entity is added
             return None
@@ -178,23 +187,19 @@ class AirSendCover(CoordinatorEntity, RestoreEntity, CoverEntity):
             return None
         closed, position = self.is_closed, self.current_cover_position
         moving = self.is_opening or self.is_closing
-        if self._tracker and position is not None:
-            if position in (0, 100):
-                return f"airsend:{kind.value}-{'closed' if position == 0 else 'open'}"
-            if moving or position > VENTILATION:
-                level = min(90, max(10, int(position / 10 + 0.5) * 10))
-                return f"airsend:{kind.value}-{level}"
+        if self._tracker and position is not None and (moving or position > VENTILATION):
+            return f"airsend:{kind.value}-{_level(position)}"
         if closed is None or moving:
             return None
         if closed:
             state = "closed"
         elif self._remember_command:
             # No position: after a stop, the motor can be anywhere
-            state = "partial" if self._last_command in ("favorite", "stop") else "open"
+            state = "50" if self._last_command in ("favorite", "stop") else "open"
         elif position is None or position == 100:
             state = "open"
         else:
-            state = "ventilation" if position <= VENTILATION else "partial"
+            state = "ventilation" if position <= VENTILATION else _level(position)
         return f"airsend:{kind.value}-{state}"
 
     @property

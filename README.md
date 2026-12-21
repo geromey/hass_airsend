@@ -215,23 +215,26 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 
 ## Icons of the covers
 
-Shutters and roof windows have an icon for each state:
+Shutters and roof windows use one series of icons: closed, ventilation, nine opening
+levels from 10 to 90%, and open.
 
-![Open, partly open, ventilation and closed, for a shutter and a roof window](img/cover-icons.svg)
+![Closed, ventilation, opening levels from 10 to 90% and open, for a shutter and a roof window](img/cover-levels.svg)
+
+Home Assistant names them `airsend:` followed by the kind and the state, such as
+`airsend:shutter-closed`, `airsend:window-ventilation`, `airsend:shutter-40` or
+`airsend:window-open`.
 
 * With a [two-way position](docs/two-way-io.md), the icon follows the motor: closed at
-  0%, ventilation up to 7%, then the nearest of nine opening levels from 10 to 90%,
-  then open at 100%. During a movement, the level follows the position estimated
-  every second, from the first percent.
-
-  ![Opening levels from 0 to 100%, for a shutter and a roof window](img/cover-levels.svg)
+  0%, ventilation up to 7%, then the nearest opening level from 10 to 90%, then open
+  at 100%. During a movement, the level follows the position estimated every second,
+  from the first percent.
 * Profalux covers follow the last command. The favorite position and **Stop** show the
-  partly open icon.
+  50% level: the motor does not report its position.
 * AOK shades without position feedback (channel 880, type 4098) also use the shutter
   icons. The [dashboard row](docs/profalux.md#optional-show-it-on-the-same-line-as-the-cover)
   highlights **Open** or **Close** based on the last command sent by Home Assistant.
   Until the first command after upgrading, it uses the previous assumed state.
-  **Stop** shows the partly open icon and clears the highlight. A separate remote
+  **Stop** shows the 50% level and clears the highlight. A separate remote
   can move the shade without updating Home Assistant.
 * Other covers are only open or closed.
 

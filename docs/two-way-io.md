@@ -221,7 +221,8 @@ The Silence setting is independent.
 ## Silence
 
 A tracked shutter has four shortcuts above **Stop** and **Silence**. **Open**,
-**50%**, **7%** and **Close** use the shutter icons. The 7% shortcut requests
+**50%**, **7%** and **Close** use the shutter icons of these positions: open, 50%
+level, ventilation and closed. The 7% shortcut requests
 a small opening. Whether it leaves gaps between the slats depends on the shutter.
 The stock 0/25/75/100% row is hidden outside the editor. Other favorite lists remain visible.
 

@@ -21,7 +21,7 @@ You can also tap the drawing or use the arrow keys.
 
 The first row shows **Open**, **Favorite** and **Close** with the same icons
 as io-homecontrol shutters. **Stop** spans the row below. **Favorite** uses the
-half-open icon and recalls the position stored in the motor. That position can
+icon of the 50% level and recalls the position stored in the motor. That position can
 be at any height.
 
 Profalux motors do not report position. The highlighted button and the slider
