@@ -1,31 +1,51 @@
-# AirSend, with two-way io-homecontrol and the Profalux favorite position
+# AirSend Duo for Home Assistant
 
-> **This is an unofficial fork** of the [DevMel integration](https://github.com/devmel/hass_airsend)
-> for Home Assistant. It is not supported by DevMel, Somfy, VELUX or Profalux. It
-> keeps every feature of the official version, and adds the two below.
+This unofficial fork of the [DevMel integration](https://github.com/devmel/hass_airsend)
+adds **real position feedback for Somfy IO 2W** and a **favorite position button
+for Profalux**.
 
-## What this fork adds
+> **All new features in this fork require an AirSend Duo.** Somfy IO and
+> Profalux use 868 MHz. The standard AirSend only supports 433 MHz and cannot
+> control either protocol. It retains the features of the official integration.
 
-| | Official integration | This fork |
-| --- | --- | --- |
-| **Somfy IO / VELUX covers** (io-homecontrol) | Sends commands and assumes the position | Reads the **real position** from the motor, with a 0-100% slider and a [Silence switch](docs/two-way-io.md#silence) when the key is available |
-| **VELUX roof windows** | Same | Also a **Rain** sensor, a **Ventilation** button, and confirmed orders |
-| **Profalux covers** | Up, stop, down | Also the **intermediate position** stored in the motor, as a button and a three-position slider |
+[Install this fork](#installation) · [First-time setup](#requirements) · [Return to the official integration](#going-back-to-the-official-integration)
 
-### [Two-way io-homecontrol: how it works](docs/two-way-io.md)
+## Somfy IO 2W (io-homecontrol) and VELUX
 
-The motor is paired once more, with Home Assistant this time, by an assistant. It
-then answers questions and confirms orders. The official addon is still needed,
-and existing one-way remotes kept working on the motors tested. Needs an
-**AirSend Duo**.
+The official integration sends one-way commands and assumes the position.
+With two-way communication (2W), **the motor reports its actual position**.
 
-**Tested on two VELUX solar shutters and one VELUX roof window. No Somfy motor has
-been tested**, although the protocol is the same. Silent speed was measured on one shutter. Its effect on roof windows is unknown.
+* **Shutters** — Set the opening with a **0–100% slider**. Home Assistant
+  estimates the position during travel and reads it from the motor afterwards.
+* **[VELUX roof windows](docs/two-way-io.md#roof-windows) use Somfy IO 2W**.
+  With the Home Assistant two-way key, the window can confirm commands.
+  You also get a **Ventilation** button and, on equipped windows, a **Rain** sensor.
+* **[Silence](docs/two-way-io.md#silence)** — Request slower movement on compatible
+  motors. This requires the two-way key.
 
-### [Profalux intermediate position: how it works](docs/profalux.md)
+The [pairing assistant](docs/two-way-io.md#pairing-assistant) adds Home Assistant
+as a controller. AirSend must already control the cover in one-way mode.
+Read the [pairing risks](docs/two-way-io.md#what-it-does-to-your-devices) first.
 
-Nothing to pair and nothing to configure. The official addon sends the command, and
-the motor still does not report its position.
+**Tested on two VELUX solar shutters and one VELUX roof window. No Somfy-branded
+motor has been tested.** The window was paired with a separate tool. The current
+assistant still needs testing on a roof window. Slow speed was measured on one
+shutter. Its effect on roof windows is unknown.
+
+## Profalux favorite position
+
+**Recall the position stored in the motor** with the **Favorite** button or
+the center position of the **Open / Favorite / Close** slider. These controls
+appear automatically on existing Profalux covers. No extra pairing or setup
+is needed.
+
+The favorite can be at any height. Profalux motors do not report their position,
+so Home Assistant shows the last command it sent.
+[See the Profalux controls and dashboard options](docs/profalux.md).
+
+## About this fork
+
+DevMel, Somfy, VELUX and Profalux do not support this fork.
 
 ### What it does to your devices
 
@@ -44,8 +64,6 @@ this one does beyond the official version:
 * **It adds no Internet connection.** As in the official version, a command that
   fails locally goes through airsend.cloud if the device has an `apiKey`.
 
-Each page above gives the details, the limits and what has not been tested.
-
 ### Tested versions
 
 | Component | Version |
@@ -61,8 +79,8 @@ this fork on them.
 ### Versions of this fork
 
 This fork is based on the official version **4.1.1**. The DevMel betas 4.2.0b1 to
-4.2.0b3 are not included. A version such as `4.1.1+position.27` means: official
-version 4.1.1, build 27 of this fork. The changes of each version are listed on
+4.2.0b3 are not included. Version `4.1.1+position.28` is build 28 of this fork.
+The changes of each version are listed on
 the [releases page](https://github.com/geromey/hass_airsend/releases).
 
 ## About AirSend
@@ -71,18 +89,21 @@ This is a Home Assistant integration for AirSend boxes, which can capture and co
 
 **Supported boxes**
 
-- [AirSend](https://devmel.com/fr/airsend.html) (RF433)
-- [AirSend Duo](https://devmel.com/fr/airsend-duo.html) (RF433 & RF868)
+- [AirSend](https://devmel.com/fr/airsend.html) (433 MHz) — original features only
+- [AirSend Duo](https://devmel.com/fr/airsend-duo.html) (433 and 868 MHz) — required for Somfy IO and Profalux
 
 Each AirSend device is represented as a proper **Home Assistant device** with its associated entities (cover, switch, button, light, sensor).
 
 ## Requirements
 
+If you already use the official 4.x integration, keep the AirSend addon running
+and keep your existing configuration. Skip to [installation](#installation).
+
 ### 1. Install the AirSend addon
 
 [![Add AirSend addon repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdevmel%2Fhass_airsend-addon)
 
-Install and start the **AirSend** addon.
+Install and start the official **AirSend** addon. This fork still needs it.
 
 ### 2. Create `airsend.yaml`
 
@@ -135,40 +156,36 @@ stores what it needs. Only a motor paired with another tool is declared with the
 
 ## Installation
 
-### This fork
+This fork and the official integration use the same `airsend` folder and domain.
+**Only one can be installed at a time.** Back up Home Assistant before switching.
 
-This fork and the official integration share the `airsend` folder and domain:
-only one of them can be installed. The HACS links further down install the
-**official** integration, without the features of this fork. Report problems
-with this fork in [its issue tracker](https://github.com/geromey/hass_airsend/issues),
-not to DevMel.
+### Install with HACS
 
-**With HACS**
+1. If you installed the official integration through HACS, remove it **in HACS only**.
+   Keep the AirSend addon and the AirSend entry in **Settings → Devices & services**.
+2. Open the fork in [HACS](https://www.hacs.xyz/) with this button.
 
-1. If the official integration was installed with HACS, remove it in HACS
-   first. Do not delete the AirSend integration in **Settings → Integrations**.
-2. In HACS, open the three-dot menu → **Custom repositories**.
-3. Add `https://github.com/geromey/hass_airsend` with the **Integration** type.
-4. Search for **AirSend** in HACS, check that it comes from `geromey/hass_airsend`,
-   and click **Download**.
-5. **Restart** Home Assistant.
-6. Go to **Settings → Integrations → Add integration** and search for `AirSend`,
-   unless it is already there. Entities created by version 4 of the official
-   integration keep their identifiers.
+   [![Open geromey/hass_airsend in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=geromey&repository=hass_airsend&category=integration)
 
-**Manually**
+   To add it manually, open **HACS → ⋮ → Custom repositories**. Add
+   `https://github.com/geromey/hass_airsend` as an **Integration**.
+3. Check that the repository is **`geromey/hass_airsend`** and click **Download**.
+4. **Restart Home Assistant** and [check the configuration](#configuration).
 
-1. Copy `custom_components/airsend` from this repository to
-   `/config/custom_components/airsend`, in place of the official version if it is
-   installed. Keep a copy of the former folder to go back.
-2. Follow steps 5 and 6 above.
+### Install manually
+
+1. Keep a copy of the previous `airsend` folder if you have one.
+2. Copy `custom_components/airsend` from this repository to
+   `/config/custom_components/airsend`, replacing the previous folder.
+3. **Restart Home Assistant** and [check the configuration](#configuration).
 
 ### Going back to the official integration
 
 1. Remove this fork: in HACS, or by deleting `/config/custom_components/airsend`.
    Do not delete the AirSend integration in **Settings → Integrations**.
-2. Install the official integration, as described below, and **restart** Home
-   Assistant. The entities shared with the official version keep their identifiers.
+2. Install the [official integration](https://github.com/devmel/hass_airsend)
+   from `devmel/hass_airsend` and **restart Home Assistant**. The entities shared
+   with the official version keep their identifiers.
 3. The entities that only this fork creates, such as **Favorite**, **Rain**,
    **Ventilation** or **Silence**, become unavailable. Delete them in their settings.
 4. Replace the `custom:airsend-cover-row` rows in your dashboards, if you added any.
@@ -179,22 +196,17 @@ not to DevMel.
 6. A paired motor keeps the controller of this fork. Only a reset of the motor,
    described by its manufacturer, removes it.
 
-### Official integration: HACS
-
-[![airsend](https://img.shields.io/github/release/devmel/hass_airsend/all.svg?style=plastic&label=Current%20release)](https://github.com/devmel/hass_airsend) [![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg?style=plastic)](https://github.com/hacs/integration) [![downloads](https://img.shields.io/github/downloads/devmel/hass_airsend/total?style=plastic&label=Total%20downloads)](https://github.com/devmel/hass_airsend)
-
-1. Ensure [HACS](https://hacs.xyz) is installed.
-2. Search for `AirSend` in HACS and install it, or use the button below.
-3. **Restart** Home Assistant.
-4. Go to **Settings → Integrations → Add integration** and search for `AirSend`.
-
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Devmel&repository=hass_airsend)
-
 ## Configuration
 
-After the integration added, the internal URL of the addon will be auto-detected. Confirm and your devices will appear automatically.
+**Upgrading from DevMel 4.x** — Open **Settings → Devices & services → AirSend**
+and check your devices. The existing entities keep their identifiers.
 
-To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option on the integration.
+**First installation** — Open **Settings → Devices & services → Add integration**
+and search for **AirSend**. Confirm the detected addon URL to import the devices
+from `airsend.yaml`.
+
+Use **Reconfigure** to reload `airsend.yaml` after editing it.
+Use **Configure** to start [Somfy IO 2W pairing](docs/two-way-io.md#pairing-assistant).
 
 ## Device options reference
 
