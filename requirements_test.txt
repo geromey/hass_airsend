@@ -1,2 +1,4 @@
 # Use the version that matches Home Assistant, on Python 3.14.
 pytest-homeassistant==2026.12.2
+# Home Assistant's test setup patches habluetooth.util.recover_adapter, absent in 10.0.1.
+habluetooth==9.0.0
