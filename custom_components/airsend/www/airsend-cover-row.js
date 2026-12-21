@@ -13,38 +13,36 @@
 const ICONS = {
   "shutter-open":
     "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z",
-  "shutter-ventilation":
-    "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6Z",
   "shutter-closed":
     "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1ZM6 7h12v2H6ZM6 10h12v2H6ZM6 13h12v2H6ZM6 16h12v2H6ZM6 19h12v1H6Z",
   "window-open":
     "M10 3H23L14 10H1ZM9.63 5L5.77 8h8.6L18.23 5ZM7.28 10H9.48L6 19H14.6L21 3H23L16 21H3Z",
-  "window-ventilation":
-    "M10 3H23L15 17H2ZM11.06 5L5.34 15h8.6L19.66 5ZM4.56 17H6.76L6 19H14.6L21 3H23L16 21H3ZM1 3C3 1 4 5 7 2V4C4 7 3 3 1 5ZM1 7C3 5 4 9 6 6V8C4 11 3 7 1 9Z",
   "window-closed":
     "M10 3H23L16 21H3ZM11.4 5L6 19H14.6L20 5ZM13 8h2l-3 4h-2ZM16 9h2l-5 6h-2Z",
 };
 
 // Opening levels from 10 to 90 %. With closed, ventilation and open, they make
-// the only series of icons, used for every opening.
+// the only series of icons, used for every opening. Each icon of the series is
+// more open than the previous one.
 const LEVELS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const num = (value) => String(Math.round(value * 100) / 100);
 
-// The curtain comes down from the box. Its bottom slat is always whole.
-function shutterLevel(level) {
-  const bottom = 7 + 13 * (100 - level) / 100;
-  let path = "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z";
-  for (let low = bottom; low - 7 >= 0.5; low -= 3) {
-    const top = Math.max(7, low - 2);
-    path += `M6 ${num(top)}h12v${num(low - top)}H6Z`;
-  }
-  return path;
+// The curtain comes down from the box to its bottom edge: 20 when closed,
+// 18 at ventilation, then from 16.9 at 10 % to 7 when open. Its bottom slat is
+// always whole and its top slat always touches the box, so that a cover
+// opens from the bottom.
+function shutterCurtain(bottom) {
+  const slats = [];
+  for (let low = bottom; low > 7; low -= 3) slats.push([Math.max(7, low - 2), low]);
+  slats[slats.length - 1][0] = 7;
+  return "M3 2h18q1 0 1 1v3H2V3q0-1 1-1ZM3 7h2v13h14V7h2v14q0 1-1 1H4q-1 0-1-1Z" +
+    slats.map(([top, low]) => `M6 ${num(top)}h12v${num(low - top)}H6Z`).join("");
 }
 
-// The sash turns on its top edge. Its bottom edge rises from 21 (closed) to
-// 10 (open), and already to 18.1 at 10 % so that a small opening shows.
-function windowLevel(level) {
-  const b = 19 - 9 * level / 100;
+// The sash turns on its top edge. Its bottom edge rises from 21 when closed
+// to 18 at ventilation, a gap above the frame, then from 17 at 10 % to 10 when
+// open.
+function windowSash(b) {
   const left = b <= 14 ? 1 : 1 + 2 * (b - 14) / 7;
   const right = left + 13;
   const sashLeft = (y) => 10 + (left - 10) * (y - 3) / (b - 3);
@@ -58,9 +56,14 @@ function windowLevel(level) {
     "L6 19H14.6L21 3H23L16 21H3Z";
 }
 
+// Air waves next to the sash, only on the ventilation icon
+const WAVES = "M1 3C3 1 4 5 7 2V4C4 7 3 3 1 5ZM1 7C3 5 4 9 6 6V8C4 11 3 7 1 9Z";
+
+ICONS["shutter-ventilation"] = shutterCurtain(18);
+ICONS["window-ventilation"] = windowSash(18) + WAVES;
 for (const level of LEVELS) {
-  ICONS[`shutter-${level}`] = shutterLevel(level);
-  ICONS[`window-${level}`] = windowLevel(level);
+  ICONS[`shutter-${level}`] = shutterCurtain(7 + 11 * (100 - level) / 100);
+  ICONS[`window-${level}`] = windowSash(10 + 7 * (100 - level) / 90);
 }
 
 // Icon state of an opening, as chosen by the integration (cover.py): closed,

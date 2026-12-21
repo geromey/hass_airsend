@@ -461,5 +461,5 @@ test("every opening level has an icon between closed and open", async () => {
   }
   // The shutter curtain gets shorter as the shutter opens.
   const slats = (path) => (path.match(/M6 /g) || []).length;
-  assert.deepEqual([10, 50, 90].map((level) => slats(ICONS[`shutter-${level}`])), [4, 3, 1]);
+  assert.deepEqual([10, 50, 90].map((level) => slats(ICONS[`shutter-${level}`])), [4, 2, 1]);
 });

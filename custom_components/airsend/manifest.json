@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/geromey/hass_airsend/issues",
   "loggers": ["airsend"],
   "requirements": [],
-  "version": "4.1.1+position.27"
+  "version": "4.1.1+position.28"
 }

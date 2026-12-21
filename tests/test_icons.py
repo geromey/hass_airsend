@@ -40,7 +40,7 @@ def test_every_icon_is_in_the_script() -> None:
     names = re.findall(r'^  "((?:shutter|window)-\w+)":', dashboard.ROW_FILE.read_text(), re.M)
     assert names == [
         f"{kind}-{state}" for kind in ("shutter", "window")
-        for state in ("open", "ventilation", "closed")
+        for state in ("open", "closed")
     ]
 
 
