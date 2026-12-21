@@ -176,6 +176,7 @@ class FakeDuo:
         self.signature = 0.0
         self.air = 0.0
         self.event_first = False  # send the answer of the motor before that of the box
+        self.on_relisten: list[bytes] = []  # frames arriving whenever reception restarts
         self.late = 0.0  # extra delay of the acknowledgement of a movement
         # Receive noise at the configured rate when no synchronization is set.
         self.noise_clock = False
@@ -365,6 +366,8 @@ class FakeDuo:
                 if self.state != io2w.RX:  # otherwise it keeps receiving
                     self._listening = time.monotonic()
                 self.state = io2w.RX
+                if self.on_relisten:
+                    answer = [self.on_relisten.pop(0)]
             elif command == 0x35 and not data:
                 self.state = 0x13
                 if self._loaded:

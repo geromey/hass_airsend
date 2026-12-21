@@ -6,7 +6,7 @@ import pytest
 from custom_components.airsend import io2w, pairing
 from custom_components.airsend.pairing import Motor, Outcome
 
-from .fake_duo import CHANNEL, HUB, KEY, MOTOR, FakeDuo, FakeMotor
+from .fake_duo import CHANNEL, HUB, KEY, MOTOR, FakeDuo, FakeMotor, status
 
 SECRET = bytes([0x56]) * 16
 OTHER = b"\x05\x06\x07"
@@ -33,6 +33,29 @@ def verify(duo, secret=SECRET):
 
 def commands(duo) -> list[int]:
     return [body[8] for body in duo.sent]
+
+
+@pytest.mark.parametrize("checking_key", [True, False])
+def test_busy_radio_does_not_extend_the_reply_deadline(monkeypatch, checking_key) -> None:
+    """Each restart queues another unrelated frame before the box replies."""
+    monkeypatch.setattr(pairing, "VERIFICATIONS", 1)
+    monkeypatch.setattr(pairing, "BROADCAST_CALLS", 1)
+    monkeypatch.setattr(io2w, "ATTEMPTS", 1)
+    monkeypatch.setattr(io2w, "ANSWER", pairing.CALL_TIME)
+    other = status(0, source=OTHER)
+    with FakeDuo([[other]]) as duo:
+        duo.event_first = True
+        duo.air = 0.04
+        duo.on_relisten = [other] * 8
+        if checking_key:
+            assert verify(duo) == (False, None)
+            assert commands(duo) == [0x2A, 0x2A]  # direct call, then broadcast
+        else:
+            with pytest.raises(io2w.NoAnswer):
+                io2w.read_position(duo.address, KEY, HUB, MOTOR, CHANNEL)
+            assert commands(duo) == [0x03]
+    assert 0 < len(duo.on_relisten) < 8
+    assert duo.restored and duo.closed == (2 if checking_key else 1)
 
 
 def test_frames_match_a_public_velux_exchange() -> None:

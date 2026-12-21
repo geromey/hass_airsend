@@ -459,19 +459,30 @@ def _ask(session: _Session, hub: bytes, motor: bytes, fifo: bytes, stop) -> byte
         time.sleep(min(left, 0.05))
     load = bytes([1, len(fifo) + 1, 0, 0x7F]) + fifo
     session.exchange(0x125, load, len(load) - 1)
-    deadline = time.monotonic() + ANSWER
+    return _wait_for_motor(session, seen, hub, motor, READ, ANSWER, stop)
+
+
+def _wait_for_motor(
+    session: _Session, seen: int, hub: bytes, motor: bytes, read: int, wait: float, stop=None,
+) -> bytes | None:
+    """Wait for this motor without extending the deadline on unrelated frames."""
+    deadline = time.monotonic() + wait
     while True:
-        while seen == len(session.events):
-            _check(stop)
-            left = deadline - time.monotonic()
-            if left <= 0:
-                return None
+        # Restarting reception can itself queue another event before spi returns.
+        # Check the deadline and cancellation even if the queue never empties.
+        _check(stop)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return None
+        if seen == len(session.events):
+            timeout = min(left, 0.1) if stop is not None else left
             try:
-                if session.receive(0x125, min(left, 0.1), until_event=True) is not None:
+                if session.receive(0x125, timeout, until_event=True) is not None:
                     raise Io2wError("unexpected answer from the box")
             except TimeoutError:
                 pass
-        frame = _received(session.events[seen])
+            continue
+        frame = _received(session.events[seen], read)
         seen += 1
         if (
             frame is not None and not frame[0] & 0x20

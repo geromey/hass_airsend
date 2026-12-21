@@ -304,24 +304,7 @@ class _Exchange:
         else:
             load += b"\x01\0\x35"
         session.exchange(0x125, load, len(load) - 1)
-        deadline = time.monotonic() + wait
-        while True:
-            while seen == len(session.events):
-                if (left := deadline - time.monotonic()) <= 0:
-                    return None
-                try:
-                    if session.receive(0x125, left, until_event=True) is not None:
-                        raise Io2wError("unexpected answer from the box")
-                except TimeoutError:
-                    pass
-            frame = io2w._received(session.events[seen], self._read)
-            seen += 1
-            if (
-                frame is not None and not frame[0] & 0x20
-                and frame[2:5] == self._hub and frame[5:8] == self._motor
-            ):
-                return frame
-            session.spi((0x36, 0), (0x3A, 0), (0x34, 0))
+        return io2w._wait_for_motor(session, seen, self._hub, self._motor, self._read, wait)
 
 
 def _challenge(frame: bytes | None) -> bytes | None:

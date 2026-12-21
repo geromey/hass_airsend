@@ -43,6 +43,26 @@ def test_ignores_other_devices() -> None:
     assert len(duo.sent) == 2
 
 
+def test_accepts_the_motor_after_an_unrelated_frame() -> None:
+    with FakeDuo([[status(0, source=b"\x05\x06\x07")]]) as duo:
+        duo.event_first = True
+        duo.on_relisten = [status(0x3100)]
+        assert read(duo).closed == 24.5
+    assert len(duo.sent) == 1
+    assert duo.restored and duo.closed == 1
+
+
+def test_a_queued_reply_does_not_prevent_cancellation() -> None:
+    stop = threading.Event()
+    with FakeDuo([[status(0)]]) as duo:
+        duo.event_first = True
+        duo.on_request = stop.set
+        with pytest.raises(io2w.Interrupted):
+            read(duo, stop=stop)
+    assert len(duo.sent) == 1
+    assert duo.restored and duo.closed == 1
+
+
 def test_silent_motor() -> None:
     with FakeDuo() as duo:
         with pytest.raises(io2w.NoAnswer):
