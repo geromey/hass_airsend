@@ -46,18 +46,35 @@ this one does beyond the official version:
 
 Each page above gives the details, the limits and what has not been tested.
 
+### Tested versions
+
+| Component | Version |
+| --- | --- |
+| Home Assistant | 2026.12.2 in daily use. The test suite also passes on 2026.10.4 |
+| Python | 3.14 |
+| AirSend addon | 1.3, with AirSendWebService 0.2 for ARM64 |
+| Box | AirSend Duo |
+
+Older versions of Home Assistant have not been tested, and HACS refuses to install
+this fork on them.
+
+### Versions of this fork
+
+This fork is based on the official version **4.1.1**. The DevMel betas 4.2.0b1 to
+4.2.0b3 are not included. A version such as `4.1.1+position.27` means: official
+version 4.1.1, build 27 of this fork. The changes of each version are listed on
+the [releases page](https://github.com/geromey/hass_airsend/releases).
+
 ## About AirSend
 
-This is a Home Assistant integration for AirSend boxes, which can capture and control more than 350 equipements (Remote Switchs, Lights, Shutters, Gate... ) from 50 brands (Dio, Faac, Nice, Somfy...) by RF433 or RF868 radio commands.
+This is a Home Assistant integration for AirSend boxes, which can capture and control more than 350 devices (remote switches, lights, shutters, gates...) from 50 brands (Dio, Faac, Nice, Somfy...) by RF433 or RF868 radio commands.
 
 **Supported boxes**
 
 - [AirSend](https://devmel.com/fr/airsend.html) (RF433)
 - [AirSend Duo](https://devmel.com/fr/airsend-duo.html) (RF433 & RF868)
 
-
 Each AirSend device is represented as a proper **Home Assistant device** with its associated entities (cover, switch, button, light, sensor).
-
 
 ## Requirements
 
@@ -90,7 +107,7 @@ devices:
     bind: 1
     refresh: 300
 
-  Volet salon:
+  Volet salon:        # Profalux cover (channel 25455): gets the favorite position
     id: 12345
     type: 4098
     invert: true      # add this option for covers where open/close logic is reversed (e.g. shade sails, projector screens)
@@ -110,6 +127,11 @@ devices:
       id: 26848
       source: 1442421508
 ```
+
+An io-homecontrol cover (channel 26848) needs nothing more in `airsend.yaml` to
+read its real position: the [pairing assistant](docs/two-way-io.md#pairing-assistant)
+stores what it needs. Only a motor paired with another tool is declared with the
+`position` option, as described in [Addresses in `airsend.yaml`](docs/two-way-io.md#addresses-in-airsendyaml).
 
 ## Installation
 
@@ -141,14 +163,21 @@ not to DevMel.
    installed. Keep a copy of the former folder to go back.
 2. Follow steps 5 and 6 above.
 
-### Official integration: manual installation (until the repository is available in HACS)
+### Going back to the official integration
 
-
-1. In HACS, go to **Integrations** → click the three-dot menu → **Custom repositories**.
-2. Add the repository URL: `https://github.com/devmel/hass_airsend` and select **Integration** as the category.
-3. Search for **AirSend** in HACS and click **Install**.
-4. **Restart** Home Assistant.
-5. Go to **Settings → Integrations → Add integration** and search for `AirSend`.
+1. Remove this fork: in HACS, or by deleting `/config/custom_components/airsend`.
+   Do not delete the AirSend integration in **Settings → Integrations**.
+2. Install the official integration, as described below, and **restart** Home
+   Assistant. The entities shared with the official version keep their identifiers.
+3. The entities that only this fork creates, such as **Favorite**, **Rain**,
+   **Ventilation** or **Silence**, become unavailable. Delete them in their settings.
+4. Replace the `custom:airsend-cover-row` rows in your dashboards, if you added any.
+5. The files `.storage/airsend.two_way`, `.storage/airsend.shutter_keys` and
+   `.storage/airsend.motors` stay, with the secret keys. The official version does
+   not use them. Delete them after the restart to remove the keys. Backups made
+   before still contain them.
+6. A paired motor keeps the controller of this fork. Only a reset of the motor,
+   described by its manufacturer, removes it.
 
 ### Official integration: HACS
 
@@ -161,8 +190,6 @@ not to DevMel.
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Devmel&repository=hass_airsend)
 
-
-
 ## Configuration
 
 After the integration added, the internal URL of the addon will be auto-detected. Confirm and your devices will appear automatically.
@@ -173,7 +200,7 @@ To reload devices after modifying `airsend.yaml`, use the **Reconfigure** option
 
 | Option | Description |
 |--------|-------------|
-| `type` | Device type (see table above) |
+| `type` | Device type (see [Supported device types](#supported-device-types)) |
 | `id` | AirSend cloud device ID |
 | `apiKey` | AirSend cloud API key |
 | `spurl` | Local connection string |
@@ -224,7 +251,7 @@ are repeated up to twice if the box answers 500. STOP and TOGGLE are never
 repeated, because sending them twice can have another effect. A command
 interrupts a position reading in progress.
 
-## Informations
+## Local connection
 
 This integration requires the [AirSend addon](https://github.com/devmel/hass_airsend-addon) to communicate with your AirSend hardware locally.
 For local connection, the AirSend IPv4 address is required, you can find it in your router or [Airsend App for Windows](https://apps.microsoft.com/detail/9nblggh40m8w).
@@ -241,6 +268,44 @@ If you `DO NOT` provide ?gw=0&rhost=... then you may face unexpected `HTTP/500` 
 | Switch | `4097` | On/Off switch |
 | Button | `4096` | Single-action button (toggle) |
 | Light | `4100` | Dimmable light (0-100%) |
+
+## Reporting a problem
+
+Open an issue in [the tracker of this fork](https://github.com/geromey/hass_airsend/issues),
+not in the official one.
+
+1. Turn on the debug log: **Settings → Devices & services → AirSend → ⋮ → Enable
+   debug logging**, or add this to `configuration.yaml` and restart:
+
+   ```yaml
+   logger:
+     logs:
+       airsend: debug
+   ```
+
+2. Reproduce the problem, then turn the debug log off. Home Assistant offers the
+   log file to download.
+3. In the issue, give the version of this fork, of Home Assistant and of the
+   AirSend addon, the model of the box, the type and channel `id` of the device,
+   what you did, what you expected and the relevant lines of the log.
+
+**Never post** your `spurl`, your `apiKey`, your `secrets.yaml` or the content of
+`.storage/airsend.*`. The log never contains the two-way key, but read the lines
+before posting them and replace anything that starts with `sp://`.
+
+## License and credits
+
+This fork is distributed under the [GNU General Public License v3.0](LICENSE), like
+the official integration.
+
+* The original integration is by [DevMel](https://github.com/devmel/hass_airsend).
+* It includes changes by yohanim and Mathieu Ruellan that are not in the official
+  `master` branch.
+* The io-homecontrol exchanges were checked against
+  [Home IO Control](https://github.com/laberning/home_io_control).
+
+AirSend, Somfy, VELUX and Profalux are trademarks of their owners. This fork is not
+affiliated with them.
 
 ## Preview
 
