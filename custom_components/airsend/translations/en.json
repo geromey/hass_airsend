@@ -56,6 +56,14 @@
   "options": {
     "step": {
       "init": {
+        "title": "Two-way io-homecontrol covers",
+        "description": "Home Assistant can read the real position of these covers, and confirm orders.\n\nIf a two-way remote already controls them, such as a VELUX KLR 200, use its key: the assistant connects all its products at once.",
+        "menu_options": {
+          "remote": "Use the key of a two-way remote",
+          "cover": "Pair one cover, without a two-way remote"
+        }
+      },
+      "cover": {
         "title": "Read the real position of an io-homecontrol cover",
         "description": "Home Assistant already controls this cover in one-way mode. This assistant uses that command to add a two-way link, which gives the real position.\n\n**Pair one cover at a time, and stay where you can see it.** It will move briefly. Other covers must not be in pairing mode.\n\nThe current commands should keep working, but this is not guaranteed for every motor. If they were lost, you would need access to the button of the motor.",
         "data": {
@@ -88,11 +96,36 @@
           "already_moved": "Yes, continue with this cover",
           "not_moved": "No, or I am not sure"
         }
+      },
+      "remote": {
+        "title": "Copy the key of the remote",
+        "description": "The remote gives a copy of its key and keeps working. No key is changed in the covers.\n\nOn a VELUX KLR 200: **New product > Copy control pad**, then confirm to start the copy. Do not use **Control pad lost**, which changes the key.\n\n**Start the copy on the remote, then submit at once.** It stays open for two minutes."
+      },
+      "found": {
+        "title": "{count} motors found",
+        "description": "{motors}\n\nChoose the covers to match with these motors. For each one, the assistant sends a one-way stop, then asks the motors which one heard it. **A stop can move some motors to their favorite position**: stay where you can see the covers, and do not use them meanwhile.",
+        "data": {
+          "covers": "Covers to identify",
+          "may_move": "If needed, move a cover for a few seconds, then bring it back",
+          "again": "A motor is missing: search again first"
+        }
+      },
+      "result": {
+        "title": "Motors identified",
+        "description": "{covers}\n\nNothing is saved yet. Compare the type and the opening with the real covers.",
+        "menu_options": {
+          "connect": "Connect these covers",
+          "found": "Identify again",
+          "discard": "Change nothing"
+        }
       }
     },
     "progress": {
       "prepare": "Checking the radio, then asking **{name}** to accept a new controller. Watch the cover: it should move briefly.",
-      "pair": "Looking for the motor of **{name}** and giving it the key. This can take two minutes. Do not use the covers."
+      "pair": "Looking for the motor of **{name}** and giving it the key. This can take two minutes. Do not use the covers.",
+      "receive": "Waiting for the key of the remote, for two minutes at most.",
+      "search": "Key received. Looking for the motors that use it. This takes one to four minutes. Do not use the covers.",
+      "identify": "Looking for the motor of each cover. This takes about one minute per cover. Do not use the covers."
     },
     "error": {
       "not_watching": "Confirm that you can see the cover."
@@ -112,7 +145,12 @@
       "no_position": "The motor holds the key but did not give its position. Start again with the same cover to finish.",
       "wrong_position": "The position is not used. The motor that answered keeps the key, which has no effect on its usual commands.",
       "interrupted": "Another command used the box. Start again with the same cover.",
-      "box_error": "The exchange with the box failed. See the Home Assistant log, then start again with the same cover."
+      "box_error": "The exchange with the box failed. See the Home Assistant log, then start again with the same cover.",
+      "no_io_covers": "There is no io-homecontrol cover in `airsend.yaml`. Only covers with channel 26848 and a local `spurl` can be used.",
+      "no_remote": "No key received. Nothing was changed. Start the copy on the remote again, near the AirSend box, then submit at once. The Home Assistant log lists the steps.",
+      "no_motors": "The key was received, but no motor answered. Nothing was changed. Try again. The Home Assistant log lists the steps.",
+      "nothing_selected": "No cover to identify. Nothing was changed.",
+      "discarded": "Nothing was changed."
     }
   },
   "selector": {

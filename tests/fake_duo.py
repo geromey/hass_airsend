@@ -10,7 +10,7 @@ import struct
 import threading
 import time
 
-from custom_components.airsend import info, io2w, pairing
+from custom_components.airsend import info, io2w, pairing, remote
 
 KEY = bytes(range(16))
 HUB = bytes([0x91, 2, 3])
@@ -60,6 +60,8 @@ class FakeMotor:
         self.info: dict[int, bytes] = {}
         self.guarded = False  # ask for the key before giving information
         self.refusals: list[int] = []  # codes given to the next proofs of an order
+        self.last: bytes | None = None  # controller of the last command, told if set
+        self.mute = 0  # calls to all the holders of the key that it misses
 
     def _answer(self, command: int, data: bytes = b"") -> list[bytes]:
         head = bytes([0x80 | 8 + len(data), 0]) + self._hub + self.source
@@ -80,6 +82,9 @@ class FakeMotor:
                 return []
             return self._present(0x29)
         if command == 0x2A:
+            if self.mute:
+                self.mute -= 1
+                return []
             good = self.key and pairing.roll_call(self._hub, self.key, body[9:15]) == body
             return self._present(0x2B) if good else []
         if body[2:5] != self.source or self.behaviour == "silent":
@@ -121,6 +126,9 @@ class FakeMotor:
         if command == 0x03:
             closed = self.positions.pop(0) if self.positions else self.closed
             reply = status(closed, self.target, source=self.source)
+            if self.last:
+                data = reply[9:] + self.last + b"\x01\0\0"
+                reply = bytes([0x80 | 8 + len(data)]) + reply[1:9] + data
             return [reply[:2] + self._hub + reply[5:]]
         raise AssertionError(hex(command))
 
@@ -137,6 +145,8 @@ class FakeMotor:
         if body != good or self.waits[-1] > self.window:
             return []
         old = self.target
+        if self.last:
+            self.last = self._hub
         if self.behaviour != "stuck":
             self.target = int.from_bytes(self._previous[11:13], "big")
             if self.target == 0xD803:  # ventilation position
@@ -147,6 +157,33 @@ class FakeMotor:
             return []
         # A real SSL shutter gives its former target here, never its position.
         return self._answer(0x04, b"\x2c\0" + old.to_bytes(2, "big") + bytes(2))
+
+
+class FakeRemote(FakeMotor):
+    """Two-way remote that shares its key, like a VELUX KLR 200."""
+
+    def __init__(self, key: bytes, source=b"\x31\x32\x33", behaviour="normal") -> None:
+        super().__init__(source, kind=0xFFC0, behaviour=behaviour)
+        self.shared = key
+        self.groups = remote.GROUPS
+
+    def answer(self, body: bytes) -> list[bytes]:
+        command = body[8]
+        if command in (0x28, 0x2C):
+            return super().answer(body)
+        if body[2:5] != self.source:
+            return []
+        if command == 0x38:
+            assert body[:2] == bytes([0x4E, 4])
+            if self.behaviour == "refuse":
+                return self._answer(0xFE, b"\x08")
+            mask = pairing._block(pairing.TRANSFER_KEY, body[8:], body[9:])
+            self._previous, = self._answer(0x32, bytes(a ^ b for a, b in zip(mask, self.shared)))
+            return [self._previous]
+        assert command == 0x3C
+        if self.behaviour == "unproved":
+            return self._answer(0x3D, bytes(6))
+        return [pairing.proof(self.source, self._hub, self.shared, self._previous, body[9:])]
 
 
 class FakeDuo:

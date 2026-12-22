@@ -92,6 +92,8 @@ class Position:
     # controller sent it.
     last_by_hub: bool | None = field(default=None, compare=False)
     origin: str | None = field(default=None, compare=False)
+    # Address of the controller that sent the last command. Never log it.
+    last: bytes | None = field(default=None, compare=False, repr=False)
 
 
 BATTERY = {1: "low", 2: "normal", 3: "full"}
@@ -207,6 +209,7 @@ def parse_status(frame: bytes) -> Position:
         remaining=None if remaining == 0xFFFF else remaining,
         last_by_hub=None if last is None else last == frame[2:5],
         origin=None if last is None else ORIGINS.get(data[11], f"0x{data[11]:02x}"),
+        last=last,
     )
 
 

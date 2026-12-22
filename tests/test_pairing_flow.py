@@ -50,6 +50,10 @@ def start(hass: HomeAssistant, addon, duo, motor, monkeypatch):
             await hass.async_block_till_done()
         entry, = hass.config_entries.async_entries("airsend")
         result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["menu_options"] == ["remote", "cover"]
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": "cover"}
+        )
         if result["type"] is FlowResultType.ABORT:
             return result
         answers = {"cover": "ping pong", "kind": "shutter", "watching": True, **answers}

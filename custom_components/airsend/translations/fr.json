@@ -51,6 +51,14 @@
   "options": {
     "step": {
       "init": {
+        "title": "Volets et fenêtres io-homecontrol en 2W",
+        "description": "Home Assistant peut lire la position réelle de ces produits et confirmer les ordres.\n\nSi une télécommande 2W les commande déjà, comme une VELUX KLR 200, utilisez sa clé : l'assistant connecte tous ses produits à la fois.",
+        "menu_options": {
+          "remote": "Utiliser la clé d'une télécommande 2W",
+          "cover": "Associer un seul volet, sans télécommande 2W"
+        }
+      },
+      "cover": {
         "title": "Lire la position réelle d'un volet io-homecontrol",
         "description": "Home Assistant commande déjà ce volet en mode 1W. L'assistant se sert de cette commande pour ajouter une liaison 2W, qui donne la position réelle.\n\n**Associez un seul volet à la fois, en restant là où vous pouvez le voir.** Il va bouger brièvement. Aucun autre volet ne doit être en mode appairage.\n\nLes commandes actuelles devraient continuer à fonctionner, mais ce n'est pas garanti pour tous les moteurs. En cas de perte, il faudrait accéder au bouton du moteur.",
         "data": {
@@ -83,11 +91,36 @@
           "already_moved": "Oui, continuer avec ce volet",
           "not_moved": "Non, ou je ne suis pas sûr"
         }
+      },
+      "remote": {
+        "title": "Copier la clé de la télécommande",
+        "description": "La télécommande donne une copie de sa clé et continue de fonctionner. Aucune clé n'est changée dans les volets.\n\nSur une VELUX KLR 200 : **Nouveau produit > Copier commande tactile**, puis validez pour lancer la copie. N'utilisez pas **Commande tactile perdue**, qui change la clé.\n\n**Lancez la copie sur la télécommande, puis validez aussitôt ici.** Elle reste ouverte deux minutes."
+      },
+      "found": {
+        "title": "{count} moteurs trouvés",
+        "description": "{motors}\n\nChoisissez les volets à relier à ces moteurs. Pour chacun, l'assistant envoie un STOP 1W, puis demande aux moteurs lequel l'a reçu. **Un STOP peut envoyer certains moteurs vers leur position favorite** : restez là où vous voyez les volets, et ne les utilisez pas pendant ce temps.",
+        "data": {
+          "covers": "Volets à identifier",
+          "may_move": "Si nécessaire, faire bouger un volet quelques secondes, puis le remettre en place",
+          "again": "Il manque un moteur : relancer d'abord la recherche"
+        }
+      },
+      "result": {
+        "title": "Moteurs identifiés",
+        "description": "{covers}\n\nRien n'est encore enregistré. Comparez le type et l'ouverture avec les volets réels.",
+        "menu_options": {
+          "connect": "Connecter ces volets",
+          "found": "Recommencer l'identification",
+          "discard": "Ne rien changer"
+        }
       }
     },
     "progress": {
       "prepare": "Vérification de la radio, puis demande à **{name}** d'accepter un nouveau contrôleur. Regardez le volet : il devrait bouger brièvement.",
-      "pair": "Recherche du moteur de **{name}** et envoi de la clé. Cela peut prendre deux minutes. N'utilisez pas les volets."
+      "pair": "Recherche du moteur de **{name}** et envoi de la clé. Cela peut prendre deux minutes. N'utilisez pas les volets.",
+      "receive": "Attente de la clé de la télécommande, pendant deux minutes au plus.",
+      "search": "Clé reçue. Recherche des moteurs qui l'utilisent. Cela prend une à quatre minutes. N'utilisez pas les volets.",
+      "identify": "Recherche du moteur de chaque volet. Cela prend environ une minute par volet. N'utilisez pas les volets."
     },
     "error": {
       "not_watching": "Confirmez que vous voyez le volet."
@@ -107,7 +140,12 @@
       "no_position": "Le moteur détient la clé mais n'a pas donné sa position. Relancez l'assistant avec le même volet pour terminer.",
       "wrong_position": "La position n'est pas utilisée. Le moteur qui a répondu garde la clé, sans effet sur ses commandes habituelles.",
       "interrupted": "Une autre commande a utilisé le boîtier. Relancez l'assistant avec le même volet.",
-      "box_error": "L'échange avec le boîtier a échoué. Consultez le journal de Home Assistant, puis relancez l'assistant avec le même volet."
+      "box_error": "L'échange avec le boîtier a échoué. Consultez le journal de Home Assistant, puis relancez l'assistant avec le même volet.",
+      "no_io_covers": "Il n'y a aucun volet io-homecontrol dans `airsend.yaml`. Seuls les volets du canal 26848 avec un `spurl` local peuvent être utilisés.",
+      "no_remote": "Aucune clé reçue. Rien n'a été changé. Relancez la copie sur la télécommande, près du boîtier AirSend, puis validez aussitôt ici. Le journal de Home Assistant donne les étapes.",
+      "no_motors": "La clé a été reçue, mais aucun moteur n'a répondu. Rien n'a été changé. Réessayez. Le journal de Home Assistant donne les étapes.",
+      "nothing_selected": "Aucun volet à identifier. Rien n'a été changé.",
+      "discarded": "Rien n'a été changé."
     }
   },
   "selector": {

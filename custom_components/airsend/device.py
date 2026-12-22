@@ -400,12 +400,25 @@ class Device:
         category. The motor answers by moving briefly. It is sent only once, and
         never through the cloud API, which has no such command.
         """
-        if not self._serviceurl or not self._spurl or self._channel.get("id") != CHANNEL_IO:
+        if self._channel.get("id") != CHANNEL_IO:
+            return False
+        note = {"method": "PUT", "type": "DATA", "value": "0x2e00"}
+        return await self._send_once(note, {**self._channel, "seed": category})
+
+    async def async_send_local(self, value: str) -> bool:
+        """Send a one-way state command once, through the local addon only.
+
+        Return whether the box sent it. This does not tell if a motor heard it.
+        """
+        return await self._send_once(
+            {"method": "PUT", "type": "STATE", "value": value}, self._channel
+        )
+
+    async def _send_once(self, note: dict, channel: dict) -> bool:
+        if not self._serviceurl or not self._spurl:
             return False
         payload = json.dumps({
-            "wait": True,
-            "channel": {**self._channel, "seed": category},
-            "thingnotes": {"notes": [{"method": "PUT", "type": "DATA", "value": "0x2e00"}]},
+            "wait": True, "channel": channel, "thingnotes": {"notes": [note]},
         })
         headers = {
             "Authorization": "Bearer " + self._spurl,
@@ -424,7 +437,7 @@ class Device:
                         return False
                     return (await response.json(content_type=None)).get("type") == 1
         except (*NETWORK_ERRORS, ValueError, AttributeError) as err:
-            _LOGGER.debug("Pairing command '%s': %s", self._name, repr(err))
+            _LOGGER.debug("Local command '%s': %s", self._name, repr(err))
             return False
 
     async def async_transfer(self, note, entity_id=None) -> "TransferResult":

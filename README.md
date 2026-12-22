@@ -27,6 +27,8 @@ With two-way communication (2W), **the motor reports its actual position**.
 
 The [pairing assistant](docs/two-way-io.md#pairing-assistant) adds Home Assistant
 as a controller. AirSend must already control the cover in one-way mode.
+If you have a two-way remote, such as a VELUX KLR 200, the assistant can instead
+[use its key](docs/two-way-io.md#use-the-key-of-a-two-way-remote) and connect all its products.
 Read the [pairing risks](docs/two-way-io.md#what-it-does-to-your-devices) first.
 
 **Tested on two VELUX solar shutters and two VELUX roof windows. No Somfy-branded
@@ -226,7 +228,8 @@ and search for **AirSend**. Confirm the detected addon URL to import the devices
 from `airsend.yaml`.
 
 Use **Reconfigure** to reload `airsend.yaml` after editing it.
-Use **Configure** to start [Somfy IO 2W pairing](docs/two-way-io.md#pairing-assistant).
+Use **Configure** to start [Somfy IO 2W pairing](docs/two-way-io.md#pairing-assistant),
+or to [use the key of a two-way remote](docs/two-way-io.md#use-the-key-of-a-two-way-remote).
 
 ## Device options reference
 

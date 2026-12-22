@@ -55,18 +55,41 @@ class TwoWayStore:
         controller = position.get("controller") if isinstance(position, dict) else None
         if not isinstance(controller, str) or controller.lower() != self._data.get("controller"):
             return None
+        # A motor found through a remote can have the key of that remote.
+        for motor in self._data["motors"].values():
+            if motor["address"] == str(position.get("motor")).lower() and "key" in motor:
+                return bytes.fromhex(motor["key"])
         return bytes.fromhex(self._data["key"])
 
+    @property
+    def has_motors(self) -> bool:
+        """Return True once a motor was given the key, or may have been."""
+        return bool(self._data.get("motors"))
+
+    async def async_adopt_key(self, key: bytes) -> None:
+        """Use the key of a remote for this controller, before any pairing."""
+        await self.async_controller()
+        if self.has_motors:
+            raise ValueError("motors already use the key of this controller")
+        self._data["key"] = key.hex()
+        await self._store.async_save(self._data)
+
     async def async_set_motor(
-        self, channel: dict, address: bytes, paired: bool, manufacturer: str | None = None
+        self, channel: dict, address: bytes, paired: bool, manufacturer: str | None = None,
+        key: bytes | None = None,
     ) -> None:
-        """Save the motor of a cover. Unpaired motors are not used."""
+        """Save the motor of a cover. Unpaired motors are not used.
+
+        ``key`` is only kept when it is not the key of this controller.
+        """
         known = self._motor(channel)
         if not manufacturer and known.get("address") == address.hex():
             manufacturer = known.get("manufacturer")
         motor = {"address": address.hex(), "paired": paired}
         if manufacturer:
             motor["manufacturer"] = manufacturer
+        if key is not None and key.hex() != self._data["key"]:
+            motor["key"] = key.hex()
         self._data["motors"][_channel_key(channel)] = motor
         await self._store.async_save(self._data)
 

@@ -14,6 +14,7 @@ gives its real position, and can confirm an order.
 
 Contents: [how it works](#how-it-works) · [what it does to your devices](#what-it-does-to-your-devices) ·
 [real position](#real-position-of-covers) · [pairing](#pairing-assistant) ·
+[key of a remote](#use-the-key-of-a-two-way-remote) ·
 [`airsend.yaml`](#addresses-in-airsendyaml) · [roof windows](#roof-windows)
 
 See also [Somfy IO commands](somfy-io.md): every command, the bytes sent and what
@@ -72,7 +73,7 @@ flowchart LR
 
 | File | Content |
 | --- | --- |
-| `.storage/airsend.two_way` | Address and **secret key** of this controller, addresses of the paired motors |
+| `.storage/airsend.two_way` | Address and **secret key** of this controller, addresses of the paired motors, and the **key of a remote** when it differs |
 | `.storage/airsend.shutter_keys` | Optional **secret keys** for shutters paired by another controller |
 | `.storage/airsend.motors` | Type and name given by each motor |
 
@@ -104,7 +105,8 @@ report their position without accepting an absolute target.
 The cover must already respond to AirSend in one-way mode. No other remote is
 needed.
 
-1. Open **Settings > Devices & services > AirSend > Configure**.
+1. Open **Settings > Devices & services > AirSend > Configure**, then **Pair one
+   cover, without a two-way remote**.
 2. Choose the cover, and stay where you can see it. The assistant uses the one-way
    command to ask the motor to accept a new controller: the cover moves briefly.
 3. Say what moved. No key is sent unless **only** the chosen cover moved.
@@ -128,6 +130,44 @@ Things to know:
   never removes a controller and never resets a motor.
 * The key is stored in `.storage/airsend.two_way`, which is part of the Home
   Assistant backups. It is not encrypted. Without it, motors must be paired again.
+
+## Use the key of a two-way remote
+
+If a two-way remote already controls the motors, Home Assistant can use the same key.
+No motor is paired again, and the remote keeps working. **This has only been tested
+with a simulated box, remote and motors.** The key of a VELUX KLR 200 was received
+for real with a separate script.
+
+1. Open **Settings > Devices & services > AirSend > Configure**, then **Use the key
+   of a two-way remote**.
+2. Start the copy on the remote, then submit at once. On a VELUX KLR 200: **New
+   product > Copy control pad**. Never use **Control pad lost**, which changes the key.
+3. The assistant receives the key, checks that the remote holds it, then calls the
+   motors that use it. Search again if one is missing.
+4. Choose the covers to identify. Nothing is saved until you confirm the result.
+
+**How a motor is matched with a cover of `airsend.yaml`.** A motor does not know the
+channels of AirSend, which can share one radio address. For each cover, the assistant:
+
+1. makes Home Assistant the last controller of each motor, with a two-way stop,
+2. sends a one-way stop on the channel of the cover, up to three times,
+3. asks each motor who sent its last command. The one that changed belongs to this
+   cover. If several changed, the cover is not connected.
+
+Things to know:
+
+* A stop sent to a motor at rest moves some motors to their favorite position. Stay
+  where you can see the covers.
+* If a motor does not record a stop at rest, tick **move a cover for a few seconds**:
+  the assistant closes or opens it briefly, compares the positions, then brings it back.
+* The covers must exist in `airsend.yaml` and respond in one-way mode. With several
+  AirSend boxes, only the covers of the first one are used.
+* If no motor was paired before, Home Assistant adopts the key of the remote. Otherwise,
+  each motor keeps the key that it was found with.
+* Addresses declared in `airsend.yaml` have priority: these covers are checked but
+  never changed.
+* If something fails, or if a cover is not identified, all the steps are written in
+  one warning of the Home Assistant log, without key or radio address.
 
 ## Addresses in `airsend.yaml`
 

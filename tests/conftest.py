@@ -110,6 +110,8 @@ def transfer_side_effect(state: dict):
             raise TimeoutError
         payload = json.loads(data)
         state.setdefault("payloads", []).append(payload)
+        if "on_payload" in state:
+            state["on_payload"](payload)
         note = payload["thingnotes"]["notes"][0]
         body = {"type": 1}
         if payload.get("wait") is True and note.get("method") == "QUERY":

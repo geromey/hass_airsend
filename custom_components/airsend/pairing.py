@@ -147,12 +147,13 @@ def _listening(word: bytes) -> bytearray:
 
 
 def _broadcast_answer(payload: bytes, word: bytes, hub: bytes, command: int) -> Motor | None:
+    # The box reads 32 bytes, but may have counted more when it did.
     if (
-        len(payload) != 59 or payload[0] != 2 or payload[2:4] != b"\x20\x21"
+        len(payload) != 59 or payload[0] != 2 or payload[2] & 0x80 or payload[3] != 0x21
         or payload[42:48] != word + b"\xba\x83\x05"
     ):
         return None
-    frame = io2w.decode(payload[5:37])
+    frame = io2w.decode(payload[5:5 + min(32, payload[2])])
     if frame is None or len(frame) != 18 or frame[0] & 0x20 or frame[8] != command:
         return None
     source = frame[5:8]

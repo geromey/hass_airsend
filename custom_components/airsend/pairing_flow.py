@@ -16,6 +16,7 @@ from homeassistant.helpers.selector import (
 from . import DOMAIN, io2w, pairing
 from .box import get_box
 from .device import CHANNEL_IO, Device
+from .remote_flow import RemoteImport
 from .two_way import TwoWayStore
 
 _LOGGER = logging.getLogger(DOMAIN)
@@ -30,7 +31,7 @@ class _Stopped(Exception):
     """The pairing cannot continue. Holds the reason shown to the user."""
 
 
-class PairingFlow(config_entries.OptionsFlow):
+class PairingFlow(RemoteImport, config_entries.OptionsFlow):
     """Open the pairing with the one-way command, then pair the motor found.
 
     The user stays in control of the one thing the radio cannot tell: whether
@@ -38,6 +39,7 @@ class PairingFlow(config_entries.OptionsFlow):
     """
 
     def __init__(self) -> None:
+        super().__init__()
         self._device: Device | None = None
         self._store: TwoWayStore | None = None
         self._kind = pairing.Kind.SHUTTER
@@ -54,6 +56,17 @@ class PairingFlow(config_entries.OptionsFlow):
 
     def _covers(self) -> dict[str, Device]:
         """Return the io-homecontrol covers whose position is not read yet."""
+        return {
+            name: device for name, device in self._io_covers(any_box=True).items()
+            if device.position_config is None
+        }
+
+    def _in_yaml(self, name: str) -> bool:
+        """Return True if airsend.yaml gives the addresses, which have priority."""
+        return "position" in self.config_entry.data["devices"][name]
+
+    def _io_covers(self, any_box: bool = False) -> dict[str, Device]:
+        """Return the local io-homecontrol covers, of the first box by default."""
         data = self.config_entry.data
         url = data.get(CONF_INTERNAL_URL, "")
         session = async_get_clientsession(self.hass)
@@ -61,8 +74,10 @@ class PairingFlow(config_entries.OptionsFlow):
         for name, options in data.get("devices", {}).items():
             device = Device(name, self._store.with_position(options), url, session)
             if (
-                device.is_cover and device.spurl and device.position_config is None
+                device.is_cover and device.spurl
                 and device.channel.get("id") == CHANNEL_IO and device.channel.get("source")
+                and (any_box or not covers or get_box(device.spurl)
+                     is get_box(next(iter(covers.values())).spurl))
             ):
                 covers[name] = device
         return covers
@@ -89,7 +104,13 @@ class PairingFlow(config_entries.OptionsFlow):
                 description_placeholders=self._placeholders,
             )
         self._task = None
+        if self._reason and self._journal:
+            self._journal.write(logging.WARNING, f"stopped ({self._reason})")
         return self.async_show_progress_done(next_step_id="stopped" if self._reason else following)
+
+    @staticmethod
+    def _stop(reason: str) -> None:
+        raise _Stopped(reason)
 
     async def _guard(self, job) -> None:
         try:
@@ -110,8 +131,12 @@ class PairingFlow(config_entries.OptionsFlow):
         return self.async_abort(reason=self._reason, description_placeholders=self._placeholders)
 
     async def async_step_init(self, user_input=None):
-        """Choose the cover."""
+        """Choose between one cover and all those of a remote."""
         self._store = await TwoWayStore.async_load(self.hass)
+        return self.async_show_menu(step_id="init", menu_options=["remote", "cover"])
+
+    async def async_step_cover(self, user_input=None):
+        """Choose the cover."""
         covers = self._covers()
         if not covers:
             return self.async_abort(reason="no_covers")
@@ -132,7 +157,7 @@ class PairingFlow(config_entries.OptionsFlow):
             vol.Required("watching", default=False): bool,
         })
         return self.async_show_form(
-            step_id="init",
+            step_id="cover",
             data_schema=self.add_suggested_values_to_schema(schema, user_input),
             errors=errors,
         )
