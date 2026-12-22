@@ -134,16 +134,15 @@ Things to know:
 ## Use the key of a two-way remote
 
 If a two-way remote already controls the motors, Home Assistant can use the same key.
-No motor is paired again, and the remote keeps working. **This has only been tested
-with a simulated box, remote and motors.** The key of a VELUX KLR 200 was received
-for real with a separate script.
+No motor is paired again, and the remote keeps working. **The assistant has not yet
+connected real motors this way.** A VELUX KLR 200 gave its key for real.
 
 1. Open **Settings > Devices & services > AirSend > Configure**, then **Use the key
    of a two-way remote**.
 2. Start the copy on the remote, then submit at once. On a VELUX KLR 200: **New
    product > Copy control pad**. Never use **Control pad lost**, which changes the key.
-3. The assistant receives the key, checks that the remote holds it, then calls the
-   motors that use it. Search again if one is missing.
+3. The assistant receives the key and calls the motors that use it: only a motor
+   with the same key answers. Search again if one is missing.
 4. Choose the covers to identify. Nothing is saved until you confirm the result.
 
 **How a motor is matched with a cover of `airsend.yaml`.** A motor does not know the

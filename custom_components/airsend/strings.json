@@ -150,7 +150,8 @@
       "no_remote": "No key received. Nothing was changed. Start the copy on the remote again, near the AirSend box, then submit at once. The Home Assistant log lists the steps.",
       "no_motors": "The key was received, but no motor answered. Nothing was changed. Try again. The Home Assistant log lists the steps.",
       "nothing_selected": "No cover to identify. Nothing was changed.",
-      "discarded": "Nothing was changed."
+      "discarded": "Nothing was changed.",
+      "unproved": "The remote sent a key but did not prove it, and no motor answered with this key. Nothing was changed. Start the copy again. The Home Assistant log lists the steps."
     }
   },
   "selector": {

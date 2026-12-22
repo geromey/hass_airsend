@@ -36,14 +36,14 @@ def describe(motor: Motor) -> str:
 
 
 def receive_key(
-    address, key: bytes, _hub: bytes, channel: tuple[int, int], report, stop=None
-) -> bytes | None:
-    """Look for a remote that shares its key once. Return the key, or None.
+    address, key: bytes, _hub: bytes, channel: tuple[int, int], hub: bytes, report, stop=None
+) -> tuple[bytes, bool] | None:
+    """Look once for a remote that shares its key.
 
-    The remote sees a temporary address. The key is returned only after the
-    remote has proved that it holds it.
+    Return the key and whether the remote proved it, or None without remote.
+    ``hub`` is the address shown to the remote. Keep the same one until the key
+    is received: a real remote refused each new address after the first one.
     """
-    hub = pairing.new_controller()
 
     def job(session, word, prefix):
         if session.payload_limit < 572:
@@ -74,12 +74,18 @@ def receive_key(
     return io2w.converse(address, key, channel, job, stop, verify_memory=True)
 
 
-def _copy(session, word: bytes, hub: bytes, remote: bytes, report, stop) -> bytes:
-    """Ask for the key, then for the proof that the remote holds it."""
+def _copy(
+    session, word: bytes, hub: bytes, remote: bytes, report, stop
+) -> tuple[bytes, bool]:
+    """Ask for the key, then for the proof that the remote holds it.
+
+    A real remote once ended the copy as soon as it had sent the key, and never
+    answered the challenge. The motors can then tell if the key is right.
+    """
     io2w._install(session, io2w._profile(word, READ, SENT), READ, io2w._on_event(READ, SENT))
     exchange = pairing._Exchange(session, hub, remote, READ, SENT)
 
-    def ask(request: bytes, expected: int, length: int) -> bytes:
+    def ask(request: bytes, expected: int, length: int) -> bytes | None:
         for _ in range(TRIES):
             io2w._check(stop)
             exchange.rest()
@@ -89,23 +95,35 @@ def _copy(session, word: bytes, hub: bytes, remote: bytes, report, stop) -> byte
             if reply is None:
                 continue
             if reply[8] == 0xFE:
-                raise NotShared(f"the remote refused the request {request[8]:02x}")
+                raise NotShared(
+                    f"the remote refused the request {request[8]:02x}, code {reply[9:].hex()}"
+                )
             if reply[8] == expected and len(reply) == length:
                 return reply
-        raise NotShared(f"the remote did not answer the request {request[8]:02x}")
+        return None
 
-    ask(pairing._frame(0x40, 0, remote, hub, 0x2C), 0x2D, 9)
+    if ask(pairing._frame(0x40, 0, remote, hub, 0x2C), 0x2D, 9) is None:
+        report("the remote did not acknowledge, asking for the key anyway")
     request = pairing._frame(0x40, 4, remote, hub, 0x38, secrets.token_bytes(6))
     transfer = ask(request, 0x32, 25)
+    if transfer is None:
+        raise NotShared("the remote did not send its key")
     mask = pairing._block(pairing.TRANSFER_KEY, request[8:], request[9:])
     system_key = bytes(a ^ b for a, b in zip(mask, transfer[9:]))
     challenge = secrets.token_bytes(6)
-    answer = ask(pairing._frame(0x40, 0, remote, hub, 0x3C, challenge), 0x3D, 15)
+    try:
+        answer = ask(pairing._frame(0x40, 0, remote, hub, 0x3C, challenge), 0x3D, 15)
+    except NotShared as err:
+        report(str(err))
+        answer = None
+    if answer is None:
+        report("key received, the remote ended the copy before proving it")
+        return system_key, False
     good = pairing.proof(remote, hub, system_key, transfer, challenge)
     if not hmac.compare_digest(answer[9:], good[9:]):
         raise NotShared("the remote did not prove the key")
     report("key received and proved")
-    return system_key
+    return system_key, True
 
 
 def find_motors(

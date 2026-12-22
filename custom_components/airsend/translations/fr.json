@@ -145,7 +145,8 @@
       "no_remote": "Aucune clé reçue. Rien n'a été changé. Relancez la copie sur la télécommande, près du boîtier AirSend, puis validez aussitôt ici. Le journal de Home Assistant donne les étapes.",
       "no_motors": "La clé a été reçue, mais aucun moteur n'a répondu. Rien n'a été changé. Réessayez. Le journal de Home Assistant donne les étapes.",
       "nothing_selected": "Aucun volet à identifier. Rien n'a été changé.",
-      "discarded": "Rien n'a été changé."
+      "discarded": "Rien n'a été changé.",
+      "unproved": "La télécommande a envoyé une clé sans la prouver, et aucun moteur n'a répondu avec cette clé. Rien n'a été changé. Relancez la copie. Le journal de Home Assistant donne les étapes."
     }
   },
   "selector": {

@@ -85,6 +85,7 @@ class RemoteImport:
         super().__init__()
         self._journal: Journal | None = None
         self._key: bytes | None = None
+        self._proved = False
         self._motors: list[pairing.Motor] = []
         self._status: dict[bytes, io2w.Position | None] = {}
         self._selected: list[str] = []
@@ -143,11 +144,14 @@ class RemoteImport:
     async def _receive(self) -> None:
         deadline = self.hass.loop.time() + SHARING_TIME
         attempt = errors = 0
+        address = pairing.new_controller()
         while self.hass.loop.time() < deadline:
             attempt += 1
             self._journal(f"key reception, attempt {attempt}")
             try:
-                key = await self._run(remote.receive_key, report=self._journal)
+                copy = await self._run(
+                    remote.receive_key, hub=address, report=self._journal
+                )
             except (io2w.Interrupted, io2w.Unrestored) as err:
                 # The next conversation with the box restores its radio
                 self._journal(f"attempt {attempt}: {type(err).__name__}, {err}")
@@ -157,11 +161,11 @@ class RemoteImport:
                 errors += not isinstance(err, remote.NotShared)
             else:
                 errors = 0
-                if key is not None:
-                    self._key = key
+                if copy is not None:
+                    self._key, self._proved = copy
                     _, own = await self._store.async_controller()
                     self._journal(
-                        "the key is " + ("already" if key == own else "not") + " the one used here"
+                        "the key is " + ("already" if self._key == own else "not") + " the one used here"
                     )
                     return
             if errors >= 5:
@@ -205,7 +209,10 @@ class RemoteImport:
             if holds:
                 self._motors.append(pairing.Motor(address, 0, 0))
         if not self._motors:
-            self._stop("box_error" if errors == SEARCHES else "no_motors")
+            self._stop(
+                "box_error" if errors == SEARCHES
+                else "no_motors" if self._proved else "unproved"
+            )
         linked = self._linked()
         for motor in self._motors:
             self._status[motor.address] = await self._read(motor)

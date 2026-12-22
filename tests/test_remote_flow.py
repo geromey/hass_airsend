@@ -230,7 +230,7 @@ async def test_command_not_sent(flow, addon) -> None:
 
 @pytest.mark.parametrize(
     ("behaviour", "reason", "log"),
-    [("refuse", "no_remote", "refused the request 38"),
+    [("refuse", "no_remote", "refused the request 38, code 08"),
      ("unproved", "no_remote", "did not prove"),
      (None, "no_remote", "0 answers")],
 )
@@ -243,6 +243,36 @@ async def test_no_key(flow, duo, behaviour, reason, log, caplog, hass_storage, m
                 and r.levelno == logging.WARNING]
     assert log in warning.getMessage() and "stopped (no_remote)" in warning.getMessage()
     assert hass_storage["airsend.two_way"]["data"]["motors"] == {}
+
+
+async def test_the_motors_confirm_a_key_without_proof(flow, duo, caplog) -> None:
+    """Seen on a real KLR 200: the copy ended once the key was sent."""
+    caplog.set_level(logging.INFO)
+    duo.motors[0].behaviour = "ends"
+    result = await flow()
+    assert result["description_placeholders"]["count"] == "2"
+    assert "before proving it" in caplog.text
+
+
+async def test_a_key_without_proof_nor_motor_is_dropped(flow, duo, motors) -> None:
+    duo.motors[0].behaviour = "ends"
+    for motor in motors.values():
+        motor.key = None
+    assert (await flow())["reason"] == "unproved"
+
+
+async def test_the_remote_always_sees_the_same_address(flow, duo, monkeypatch) -> None:
+    """Seen on a real KLR 200: it refused another address after the first one."""
+    broadcast, calls = pairing._broadcast, []
+
+    def deaf(*args):
+        found = broadcast(*args)
+        calls.append(1)
+        return set() if len(calls) <= 7 else found
+
+    monkeypatch.setattr(pairing, "_broadcast", deaf)
+    assert (await flow())["step_id"] == "found"
+    assert len({body[5:8] for body in duo.sent if body[8] in (0x28, 0x2C, 0x38)}) == 1
 
 
 async def test_no_motor(flow, motors, caplog) -> None:

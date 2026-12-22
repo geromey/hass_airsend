@@ -166,10 +166,15 @@ class FakeRemote(FakeMotor):
         super().__init__(source, kind=0xFFC0, behaviour=behaviour)
         self.shared = key
         self.groups = remote.GROUPS
+        self._first: bytes | None = None  # it only serves the first address it heard
 
     def answer(self, body: bytes) -> list[bytes]:
         command = body[8]
         if command in (0x28, 0x2C):
+            if body[2:5] in (*self.groups, self.source):
+                self._first = self._first or body[5:8]
+            if command == 0x2C and self._first != body[5:8]:
+                return [bytes([0x89, 0]) + body[5:8] + self.source + b"\xfe\x08"]
             return super().answer(body)
         if body[2:5] != self.source:
             return []
@@ -181,6 +186,8 @@ class FakeRemote(FakeMotor):
             self._previous, = self._answer(0x32, bytes(a ^ b for a, b in zip(mask, self.shared)))
             return [self._previous]
         assert command == 0x3C
+        if self.behaviour == "ends":
+            return []
         if self.behaviour == "unproved":
             return self._answer(0x3D, bytes(6))
         return [pairing.proof(self.source, self._hub, self.shared, self._previous, body[9:])]
