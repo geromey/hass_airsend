@@ -25,11 +25,18 @@ With two-way communication (2W), **the motor reports its actual position**.
 * **[Silence](docs/two-way-io.md#silence)** — Request slower movement on compatible
   motors. This requires the two-way key.
 
-The [pairing assistant](docs/two-way-io.md#pairing-assistant) adds Home Assistant
-as a controller. AirSend must already control the cover in one-way mode.
-If you have a two-way remote, such as a VELUX KLR 200, the assistant can instead
-[use its key](docs/two-way-io.md#use-the-key-of-a-two-way-remote) and connect all its products.
-Read the [pairing risks](docs/two-way-io.md#what-it-does-to-your-devices) first.
+### Connect your covers in two-way mode
+
+AirSend must already control the covers in one-way mode. Then open **Settings >
+Devices & services > AirSend > Configure** and choose one of two ways:
+
+| Your situation | Choose | What happens |
+| --- | --- | --- |
+| A two-way touch remote, such as a VELUX KLR 200, controls the covers | [**Use the key of a two-way remote**](docs/two-way-io.md#use-the-key-of-a-two-way-remote) | The remote shares its key once. Home Assistant finds all its products. No motor is paired again |
+| You have no two-way remote | [**Pair one cover, without a two-way remote**](docs/two-way-io.md#pairing-assistant) | The one-way command opens the pairing. The cover moves briefly and receives the key of Home Assistant. Repeat for each cover |
+
+[Compare the two ways](docs/two-way-io.md#connect-a-cover-in-two-way-mode) and read
+[what they do to your devices](docs/two-way-io.md#what-it-does-to-your-devices) first.
 
 **Tested on two VELUX solar shutters and two VELUX roof windows. No Somfy-branded
 motor has been tested yet.**
@@ -58,8 +65,9 @@ this one does beyond the official version:
   addon, for everything that is two-way. It changes the radio settings of the box
   for a few seconds, then restores them. It does not change its firmware and never
   writes to its memory.
-* **It adds a controller to a motor**, only if you start the pairing assistant and
-  confirm what moved. It never removes a controller and never resets a motor.
+* **It adds a controller to a motor**, only if you pair a cover and confirm what
+  moved. Using the key of a remote adds nothing to the motors. It never removes a
+  controller and never resets a motor.
 * **It stores a secret key** in the Home Assistant configuration, unencrypted.
 * **It loads a script in your dashboards**, which changes the dialog of Profalux
   covers and two-way roof windows.
@@ -80,7 +88,7 @@ The minimum Home Assistant version in [`hacs.json`](hacs.json) is **2026.10.4**.
 ### Versions of this fork
 
 This fork is based on the official version **4.1.1**. The DevMel betas 4.2.0b1 to
-4.2.0b3 are not included. Version `4.1.1+position.28` is build 28 of this fork.
+4.2.0b3 are not included. Version `4.1.1+position.32` is build 32 of this fork.
 The changes of each version are listed on
 the [releases page](https://github.com/geromey/hass_airsend/releases).
 

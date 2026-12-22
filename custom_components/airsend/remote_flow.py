@@ -328,8 +328,13 @@ class RemoteImport:
                 status = await self._read(motor)
             if status is not None and status.last not in (None, hub):
                 try:
-                    attempt = await self._run(move.halt, motor.address, system_key=self._key)
-                    self._journal(f"{self._number(motor)}: two-way stop {attempt.outcome.value}")
+                    attempt = await self._run(
+                        move.halt_at_rest, motor.address, system_key=self._key
+                    )
+                    self._journal(
+                        f"{self._number(motor)}: two-way stop {attempt.outcome.value} "
+                        + " ".join(attempt.codes)
+                    )
                 except io2w.Io2wError as err:
                     self._journal(
                         f"{self._number(motor)}: two-way stop, {type(err).__name__}, {err}"
@@ -388,6 +393,7 @@ class RemoteImport:
         """Read all motors and return those that reacted since the last reading."""
         # The addon may still be sending after its answer
         await asyncio.sleep(box.TWO_WAY_GAP)
+        hub, _ = await self._store.async_controller()
         changed = []
         for motor in candidates:
             old, new = self._status.get(motor.address), await self._read(motor)
@@ -397,7 +403,9 @@ class RemoteImport:
             if old is None:
                 continue
             moved = None not in (old.closed, new.closed) and abs(old.closed - new.closed) >= MOVED
-            if new.last != old.last or moved or (new.moving and not old.moving):
+            # The two-way stop of _mark may only be seen now: it proves nothing
+            commanded = new.last not in (old.last, hub)
+            if commanded or moved or (new.moving and not old.moving):
                 self._journal(f"{self._number(motor)} reacted")
                 changed.append(motor)
         return changed

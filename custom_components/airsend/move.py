@@ -134,6 +134,18 @@ def ventilate(
     return _order(address, key, hub, motor, channel, system_key, body, stop, io2w.WAKE)
 
 
+def halt_at_rest(
+    address, key: bytes, hub: bytes, motor: bytes, channel: tuple[int, int],
+    system_key: bytes, stop=None,
+) -> Attempt:
+    """Send a stop to a motor at rest, which only records who sent it.
+
+    Two real shutters at rest did not hear ``halt``, which has no wake-up.
+    """
+    body = halt_request(hub, motor)
+    return _order(address, key, hub, motor, channel, system_key, body, stop, io2w.WAKE)
+
+
 def _order(address, key, hub, motor, channel, system_key, body, stop, wake) -> Attempt:
     command = io2w.encode(body, COMMAND)
     # The first computation loads the cipher, which takes more than a millisecond.

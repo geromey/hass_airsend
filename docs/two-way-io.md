@@ -7,13 +7,14 @@ official AirSend addon only uses it in one way: it sends a command, and nobody
 knows whether the motor heard it. This fork also uses it in **two ways**: the motor
 gives its real position, and can confirm an order.
 
-> **Tested on two VELUX solar shutters and one VELUX roof window, with one AirSend
+> **Tested on two VELUX solar shutters and two VELUX roof windows, with one AirSend
 > Duo.** No Somfy motor has been tested. DevMel, Somfy and VELUX do not support this
 > work, which comes from observing the radio and from public projects such as
 > [Home IO Control](https://github.com/laberning/home_io_control).
 
 Contents: [how it works](#how-it-works) · [what it does to your devices](#what-it-does-to-your-devices) ·
-[real position](#real-position-of-covers) · [pairing](#pairing-assistant) ·
+[real position](#real-position-of-covers) ·
+[connect a cover](#connect-a-cover-in-two-way-mode) · [pairing](#pairing-assistant) ·
 [key of a remote](#use-the-key-of-a-two-way-remote) ·
 [`airsend.yaml`](#addresses-in-airsendyaml) · [roof windows](#roof-windows)
 
@@ -63,7 +64,8 @@ flowchart LR
 
 **On the motor**
 
-* Pairing adds one controller to the motor. The integration has no function to
+* [Pairing](#pairing-assistant) adds one controller to the motor. Using the
+  [key of a remote](#use-the-key-of-a-two-way-remote) does not. The integration has no function to
   remove it: this requires a reset of the motor, described by its manufacturer.
 * A reading cannot move a cover or change a setting.
 * Each reading wakes the motor up. The effect on the battery of a solar product has
@@ -100,10 +102,45 @@ from the motor over the two-way link. For example, a VELUX solar shutter
 accepted a 62% opening and reported 38% closure at rest. Other motors may
 report their position without accepting an absolute target.
 
+## Connect a cover in two-way mode
+
+A motor only obeys two-way orders from a controller that has its **secret key**. There
+are two ways for Home Assistant to have the same key as the motor:
+
+* **The remote gives its key to Home Assistant.** A two-way remote already shares a
+  key with its motors. It copies this key to Home Assistant, as it would to a second
+  remote. The motors do not change.
+* **Home Assistant gives its key to the motor.** The motor must first accept a new
+  controller. The one-way command that AirSend already has opens this pairing mode.
+
+| | [Key of a two-way remote](#use-the-key-of-a-two-way-remote) | [Pairing through the one-way command](#pairing-assistant) |
+| --- | --- | --- |
+| Choose it if | A two-way remote, such as a VELUX KLR 200, controls the covers | You have no two-way remote |
+| Covers | All those of the remote, together | One at a time |
+| Key used | The one of the remote | The one of Home Assistant |
+| Change in the motor | None | One more controller |
+| Movement | None expected. A short one only if you allow it | The cover moves briefly |
+| What you confirm | Which motor was found for each cover | What moved, then the position |
+| Tested for real on | Two VELUX shutters and two VELUX windows | One VELUX shutter |
+
+**In both cases, the cover must first work in one-way mode**: it is in `airsend.yaml`
+and responds to its buttons in Home Assistant. In the first way, this command shows which
+motor belongs to which cover. In the second one, it opens the pairing.
+
+**A motor that already has a two-way key ignores the pairing assistant.** If it belongs
+to a remote, use the key of this remote. A one-way remote or keypad, such as a VELUX
+KLI 313, has no two-way key to share.
+
+Both ways can be used in the same installation. Afterwards, the one-way remotes, the
+two-way remote and the one-way commands of AirSend kept working on the tested covers.
+Home Assistant reads the position in two-way mode. Shutters still receive their
+commands in one-way mode, except for [silent moves](#silence). Roof windows use
+two-way orders first.
+
 ## Pairing assistant
 
-The cover must already respond to AirSend in one-way mode. No other remote is
-needed.
+Without a two-way remote, Home Assistant gives its own key to the motor. The cover
+must already respond to AirSend in one-way mode.
 
 1. Open **Settings > Devices & services > AirSend > Configure**, then **Pair one
    cover, without a two-way remote**.
@@ -126,16 +163,18 @@ Things to know:
   after this assistant had failed to find it. The assistant now searches the same
   way, but has not been tried again on a window. Other brands, including Somfy,
   have not been tested.
-* A motor that already has a two-way controller does not answer. The assistant
-  never removes a controller and never resets a motor.
+* A motor that already has a two-way controller does not answer. If this is a remote,
+  [use its key](#use-the-key-of-a-two-way-remote) instead. The assistant never
+  removes a controller and never resets a motor.
 * The key is stored in `.storage/airsend.two_way`, which is part of the Home
   Assistant backups. It is not encrypted. Without it, motors must be paired again.
 
 ## Use the key of a two-way remote
 
 If a two-way remote already controls the motors, Home Assistant can use the same key.
-No motor is paired again, and the remote keeps working. **The assistant has not yet
-connected real motors this way.** A VELUX KLR 200 gave its key for real.
+No motor is paired again, and the remote keeps working. On 22 December 2026, a VELUX
+KLR 200 gave its key and the assistant connected its four products: two solar shutters
+and two roof windows. Each one-way stop identified exactly one motor, and nothing moved.
 
 1. Open **Settings > Devices & services > AirSend > Configure**, then **Use the key
    of a two-way remote**.
@@ -155,6 +194,13 @@ channels of AirSend, which can share one radio address. For each cover, the assi
 
 Things to know:
 
+* The KLR 200 shows that the copy is finished as soon as it has sent the key. Home
+  Assistant still has to find the motors: follow its screen, not the remote.
+* If the remote finds nothing to copy to, start the copy again on the remote, then
+  submit again in Home Assistant.
+* The two shutters did not acknowledge the first version of the two-way stop, which had
+  no wake-up signal. It now has one, as silent moves do. This change passed the tests on
+  a simulated motor, and has not been tried on real shutters yet.
 * A stop sent to a motor at rest moves some motors to their favorite position. Stay
   where you can see the covers.
 * If a motor does not record a stop at rest, tick **move a cover for a few seconds**:

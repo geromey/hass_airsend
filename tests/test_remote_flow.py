@@ -5,7 +5,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.airsend import box, io2w, pairing, position, remote, remote_flow
+from custom_components.airsend import box, io2w, move, pairing, position, remote, remote_flow
 
 from .conftest import SPURL, make_entry
 from .fake_duo import CHANNEL, HUB, KEY, MOTOR, FakeDuo, FakeMotor, FakeRemote
@@ -187,6 +187,35 @@ async def test_checks_covers_already_connected(hass, flow, hass_storage) -> None
     await flow.step(result, {"next_step_id": "connect"})
     await hass.async_block_till_done()
     assert list(hass_storage["airsend.two_way"]["data"]["motors"]) == list(pair)
+
+
+async def test_wakes_the_motors_before_the_two_way_stop(flow, monkeypatch, caplog) -> None:
+    """Two real shutters at rest did not hear a stop without wake-up."""
+    caplog.set_level(logging.INFO)
+
+    def unheard(*_args, **_kwargs):
+        raise AssertionError("no wake-up")
+
+    monkeypatch.setattr(move, "halt", unheard)
+    result = await flow.step(await flow(), choice("shutter"))
+    assert "76% open" in result["description_placeholders"]["covers"]
+    assert "two-way stop acknowledged 00w:3c 3dw:04" in caplog.text
+
+
+async def test_a_late_reading_of_the_two_way_stop_is_not_a_reaction(
+    flow, one_way, monkeypatch, addon
+) -> None:
+    """Only the one-way stop identifies a motor, even if a reading was missed."""
+    result = await flow()
+    one_way["missed"] = remote_flow.STOPS
+    read = remote_flow.RemoteImport._read
+
+    async def miss(self, motor):
+        return await read(self, motor) if addon.get("payloads") else None
+
+    monkeypatch.setattr(remote_flow.RemoteImport, "_read", miss)
+    result = await flow.step(result, choice("shutter"))
+    assert "no motor reacted" in result["description_placeholders"]["covers"]
 
 
 async def test_a_missed_stop_is_repeated(flow, one_way, addon) -> None:
